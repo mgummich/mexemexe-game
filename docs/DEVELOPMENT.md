@@ -137,31 +137,28 @@ because something it now catches was found by hand at least once.
 
 ## Dependencies and bundle cost
 
-Three runtime dependencies. Each one is here for a reason that can be stated in
-a sentence, and the cost of each is measured rather than assumed
+Two runtime dependencies. Each one is here for a reason that can be stated in a
+sentence, and the cost of each is measured rather than assumed
 ([PERFORMANCE.md](PERFORMANCE.md)):
 
 | Dependency | Why | Cost | What would replace it |
 |---|---|---|---|
 | `phaser` | the game renders a canvas scene graph with input, tweens, audio and asset loading; all of it is used | 347 kB gzip — 80 % of the shipped JS | nothing realistic: this *is* the presentation layer |
 | `ws` | the room server needs a WebSocket implementation; Node has none for servers | server-side only, never shipped to a browser | Node's built-in server WebSocket, if it ever stabilises |
-| `tsx` | runs `server/index.ts` directly, so the server ships as the TypeScript it is reviewed as | server image only: `tsx` + `esbuild` and its platform binary | a compile step in the Dockerfile's server stage and plain `node` — see the note below |
 
-Everything else is dev tooling (10 direct packages: Vite, Vitest, Playwright,
-ESLint, TypeScript, Stryker, and their types). The lockfile has 391 entries, 358
-of them dev-only; of the 33 that are not, most are `esbuild`'s per-platform
-binaries, and exactly one is a transitive library (`eventemitter3`, via Phaser).
-Ten packages exist at two versions in the lockfile — all of them dev-only
-transitives (Babel, ESLint, ajv) that never reach the bundle or the server image.
+Everything else is dev tooling (11 direct packages: Vite, Vitest, Playwright,
+ESLint, TypeScript, Stryker, `tsx`, and their types). The lockfile has 359
+packages; the only non-dev ones are `ws`, `phaser` and `eventemitter3` (Phaser's
+one transitive library). Some dev-only transitives (Babel, ESLint, ajv) exist at
+more than one version; none reach the bundle or the server image.
 
-**`tsx` in production is a deliberate trade.** Running TypeScript directly keeps
-the deployed server identical to the reviewed source, with no build artefact to
-drift, and the server image is not player-facing. The cost is a transpiler and
-`esbuild` inside the runtime image. Revisit if any of these becomes true: the
-server image is exposed to untrusted input beyond the WebSocket boundary, startup
-time starts to matter, or `tsx`/`esbuild` acquires an advisory that has no patch.
-It is a one-stage Dockerfile change plus `OPERATIONS.md`, not an architecture
-change.
+**The server ships as a compiled bundle.** `npm run server` still runs
+`server/index.ts` through `tsx` for development, but the Dockerfile's
+`server-build` stage uses esbuild to emit one ESM file, and the runtime image
+copies only that file, `ws` and `package.json`. The deployed JS is therefore a
+build artefact rather than the reviewed source, which is why the build is one
+deterministic command and why `tests/deployment.test.ts` refuses a runtime stage
+that reintroduces a transpiler ([THREAT_MODEL.md](THREAT_MODEL.md) TM-17).
 
 ### Rules
 

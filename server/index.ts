@@ -745,6 +745,14 @@ wss.on('connection', (ws: WebSocket, req) => {
   // per-source budget would collapse onto it; with none configured X-Forwarded-For is ignored.
   const xff = req.headers['x-forwarded-for'];
   const ip = clientIp(req.socket.remoteAddress, Array.isArray(xff) ? xff.join(',') : xff, config.trustedProxyHops);
+  // The address is resolved the same way every other per-source decision resolves it, so a
+  // ban behind a proxy names the client and not the proxy (MEXE_TRUSTED_PROXY_HOPS).
+  if (config.bannedIps.includes(ip)) {
+    counters.connectionsRejectedBanned++;
+    log.info('connection_rejected', { reason: 'banned' });
+    ws.close(1008, 'banned');
+    return;
+  }
   const ipCount = connectionsByIp.get(ip) ?? 0;
   if (connections.size >= config.maxConnections || ipCount >= config.maxConnectionsPerIp) {
     const reason = connections.size >= config.maxConnections ? 'global_cap' : 'ip_cap';

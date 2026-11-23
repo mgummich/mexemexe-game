@@ -57,6 +57,14 @@ describe('loadConfig', () => {
     expect(cfg.maxConnections).toBe(50);
     expect(cfg.maxConnectionsPerIp).toBe(3);
   });
+
+  it('has no banned addresses by default, and parses a comma list with whitespace', () => {
+    expect(loadConfig({}).bannedIps).toEqual([]);
+    expect(loadConfig({ MEXE_BANNED_IPS: ' 203.0.113.7 , 2001:db8::1 ,' }).bannedIps).toEqual([
+      '203.0.113.7',
+      '2001:db8::1',
+    ]);
+  });
 });
 
 describe('MEXE_METRICS_TOKEN', () => {

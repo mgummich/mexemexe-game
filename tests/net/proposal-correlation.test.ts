@@ -7,6 +7,7 @@
  * over a correct board and rebuilds the editor under whatever the player has started since.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
+import { PROTOCOL_VERSION, TIMER_PRESETS } from '../../src/net/protocol';
 
 class FakeSocket {
   static readonly OPEN = 1;
@@ -53,7 +54,29 @@ function submitted(): { client: InstanceType<typeof NetClient>; socket: FakeSock
   return { client, socket, rejections, reqId };
 }
 
-const view = { rev: 4, seat: 0, players: [], table: [], drawCount: 0, activeSeat: 0, turn: 1, phase: 'playing' };
+const view = {
+  seat: 0,
+  matchId: 'm1',
+  players: [],
+  table: [],
+  drawCount: 0,
+  activeSeat: 0,
+  turn: 1,
+  rev: 4,
+  phase: 'playing',
+  winnerId: null,
+  config: { deckCount: 2, jokersPerDeck: 2, handSize: 7 },
+  settings: TIMER_PRESETS.off,
+  turnMsLeft: null,
+  clocksMs: [],
+  panicLeft: [],
+  freezeLeft: [],
+  debtMs: [],
+  missedTurns: [],
+  mexeBonusClaimed: false,
+  seats: [],
+  hash: 'h1',
+};
 
 beforeEach(() => {
   opened = [];
@@ -62,21 +85,21 @@ beforeEach(() => {
 describe('proposal refusals are correlated to the proposal in flight', () => {
   it('delivers the refusal that answers the outstanding proposal', () => {
     const { socket, rejections, reqId } = submitted();
-    socket.deliver({ v: 4, type: 'proposal_rejected', reqId, reasons: ['reason.unknownCard'] });
+    socket.deliver({ v: PROTOCOL_VERSION, type: 'proposal_rejected', reqId, reasons: ['reason.unknownCard'] });
     expect(rejections).toHaveLength(1);
   });
 
   it('drops a refusal that arrives after an authoritative frame replaced the board', () => {
     const { socket, rejections, reqId } = submitted();
-    socket.deliver({ v: 4, type: 'state_sync', view });
-    socket.deliver({ v: 4, type: 'proposal_rejected', reqId, reasons: ['reason.staleRevision'] });
+    socket.deliver({ v: PROTOCOL_VERSION, type: 'state_sync', view });
+    socket.deliver({ v: PROTOCOL_VERSION, type: 'proposal_rejected', reqId, reasons: ['reason.staleRevision'] });
     expect(rejections).toEqual([]);
   });
 
   it('drops a duplicate refusal for a proposal already answered', () => {
     const { socket, rejections, reqId } = submitted();
-    socket.deliver({ v: 4, type: 'proposal_rejected', reqId, reasons: ['reason.unknownCard'] });
-    socket.deliver({ v: 4, type: 'proposal_rejected', reqId, reasons: ['reason.unknownCard'] });
+    socket.deliver({ v: PROTOCOL_VERSION, type: 'proposal_rejected', reqId, reasons: ['reason.unknownCard'] });
+    socket.deliver({ v: PROTOCOL_VERSION, type: 'proposal_rejected', reqId, reasons: ['reason.unknownCard'] });
     expect(rejections).toHaveLength(1);
   });
 
@@ -87,14 +110,14 @@ describe('proposal refusals are correlated to the proposal in flight', () => {
     const { client, socket, rejections, reqId } = submitted();
     const second = client.submitTurn(3, [{ id: 'm1', cardIds: ['c1'] }])!;
     expect(second).not.toBe(reqId);
-    socket.deliver({ v: 4, type: 'proposal_rejected', reqId: second, reasons: ['reason.unknownCard'] });
-    socket.deliver({ v: 4, type: 'proposal_rejected', reqId, reasons: ['reason.notYourTurn'] });
+    socket.deliver({ v: PROTOCOL_VERSION, type: 'proposal_rejected', reqId: second, reasons: ['reason.unknownCard'] });
+    socket.deliver({ v: PROTOCOL_VERSION, type: 'proposal_rejected', reqId, reasons: ['reason.notYourTurn'] });
     expect(rejections).toHaveLength(2);
   });
 
   it('drops a refusal carrying a reqId this client never sent', () => {
     const { socket, rejections } = submitted();
-    socket.deliver({ v: 4, type: 'proposal_rejected', reqId: 'not-mine', reasons: ['reason.notYourTurn'] });
+    socket.deliver({ v: PROTOCOL_VERSION, type: 'proposal_rejected', reqId: 'not-mine', reasons: ['reason.notYourTurn'] });
     expect(rejections).toEqual([]);
   });
 

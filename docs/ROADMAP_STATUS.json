@@ -2054,8 +2054,8 @@
     },
     {
      "id": "P3-nginx-master-root",
-     "decision": "ACCEPTED (closed)",
-     "why": "Recorded as THREAT_MODEL.md TM-21: nginx workers already drop privileges, and running the master unprivileged means another base image and a port change through every compose file, for a process that serves static files and logs nothing."
+     "decision": "MITIGATED (closed)",
+     "why": "THREAT_MODEL.md TM-21 is now mitigated: the web image is built on nginxinc/nginx-unprivileged, so the master runs as uid 101, and the static server listens on 8080. tests/deployment.test.ts guards both."
     }
    ],
    "resolvedRisks": [
@@ -2065,7 +2065,7 @@
     },
     {
      "id": "P3-nginx-master-root",
-     "note": "Accepted as TM-21."
+     "note": "Mitigated as TM-21: unprivileged nginx base on port 8080."
     }
    ],
    "critic": {

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { RoomManager } from '../../server/rooms';
-import { DEFAULT_ROOM_SETTINGS, digestOfState, digestOfView, parseClientMessage, PROTOCOL_VERSION, stateHash, TIMER_PRESETS } from '../../src/net/protocol';
+import {
+  DEFAULT_ROOM_SETTINGS, digestOfState, digestOfView, MAX_NAME_LENGTH, parseClientMessage, PROTOCOL_VERSION, stateHash,
+  TIMER_PRESETS,
+} from '../../src/net/protocol';
 import { createDeck, createNewGame, dealInitialHands, shuffleDeck } from '../../src/rules/rules';
 import { createRng } from '../../src/rules/rng';
 import { RulesError, type Card } from '../../src/rules/types';
@@ -289,6 +292,29 @@ describe('room lifecycle', () => {
     expect(mgr.joinRoom(code, 'Carol')).toMatchObject({ ok: true, seat: 0 });
     mgr.setReady(code, 0, true);
     expect(mgr.startGame(code, 1)).toMatchObject({ ok: true, started: true });
+  });
+});
+
+describe('display names are sanitized on the server, not just in the input', () => {
+  const nameOf = (name: string): string => {
+    const mgr = new RoomManager();
+    const code = mustCreate(mgr, name).code;
+    return mgr.getPlayers(code)![0]!.name;
+  };
+
+  it('drops control characters, bidi overrides and zero-width characters that could spoof a seat row', () => {
+    expect(nameOf('  Ana\u0007\u202E\u200B  Maria  ')).toBe('Ana Maria');
+  });
+
+  it('normalizes to NFC and cuts to the shared wire length', () => {
+    expect(nameOf('Jose\u0301')).toBe('José');
+    expect(nameOf('A'.repeat(40))).toBe('A'.repeat(MAX_NAME_LENGTH));
+    // An astral letter counts as one code point and is never cut into a lone surrogate.
+    expect([...nameOf('𐐷'.repeat(40))]).toHaveLength(MAX_NAME_LENGTH);
+  });
+
+  it('falls back to the seat label when nothing displayable survives', () => {
+    expect(nameOf('\u202E\u200B\u0000')).toBe('Player 1');
   });
 });
 

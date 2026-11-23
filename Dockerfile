@@ -1,33 +1,35 @@
-# Shared install layer for the browser bundle: vite, typescript and phaser.
+# Shared install layer: full node_modules, including the dev tooling that builds
+# both images (vite/typescript for the bundle, esbuild for the server).
 FROM node:26.14.0-alpine3.24@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts && npm rebuild esbuild
 
-# Online-alpha WebSocket server (plain Node + ws, run through tsx). It installs
-# its own tree rather than reusing `deps`: at runtime it needs `ws` and `tsx`
-# and nothing else, so dev tooling is omitted and phaser — a dependency of the
-# browser bundle alone — is dropped. All three in one RUN, since a later layer
-# deleting files cannot shrink an earlier one.
-FROM node:26.14.0-alpine3.24@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f AS server
-WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --ignore-scripts \
- && npm rebuild esbuild \
- && rm -rf node_modules/phaser
-COPY tsconfig.json ./
+# Bundle the server into one ESM file. `ws` stays external: it is CommonJS and
+# its dynamic `require('events')` cannot survive being bundled into ESM. It is
+# the only runtime module the final image needs, so it is copied on its own.
+# See docs/THREAT_MODEL.md TM-17 for why the transpiler stops here.
+FROM deps AS server-build
 COPY src ./src
 COPY server ./server
-# Drop to the image's own unprivileged user (docs/THREAT_MODEL.md TM-16). The server binds 8787,
-# writes nothing to disk and reads only files baked into the image, so root buys it nothing and
-# costs a process escape starting as uid 0. `node` is the node:26-alpine built-in user, so there
-# is nothing to create; the files stay owned by root and stay readable, which is the shape we
-# want — the runtime cannot rewrite its own code.
+RUN ./node_modules/.bin/esbuild server/index.ts \
+      --bundle --platform=node --format=esm --target=node26 \
+      --external:ws --outfile=dist-server/server.mjs
+
+# Online-alpha WebSocket server: compiled JS + `ws`, and nothing else. No npm
+# install, no tsx/esbuild, no phaser — an image that cannot rewrite its own code
+# and carries no build tooling. Drops to the built-in unprivileged `node` user
+# (docs/THREAT_MODEL.md TM-16): the server binds 8787 and writes nothing to
+# disk, so root buys it nothing.
+FROM node:26.14.0-alpine3.24@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f AS server
+WORKDIR /app
+# Read at startup for the build string in /health and the startup log.
+COPY package.json ./
+COPY --from=server-build /app/dist-server/server.mjs ./server.mjs
+COPY --from=server-build /app/node_modules/ws ./node_modules/ws
 USER node
 EXPOSE 8787
-# The local bin directly, not `npx`: npx resolves and may write to a cache under $HOME, which an
-# unprivileged user has no reason to need. The shim is executable and has its own shebang.
-CMD ["./node_modules/.bin/tsx", "server/index.ts"]
+CMD ["node", "server.mjs"]
 
 FROM deps AS build
 # Baked into the bundle at build time; see docs/SELF_HOSTING.md for HTTPS/wss setups.
@@ -37,9 +39,10 @@ COPY public ./public
 COPY src ./src
 RUN npm run build
 
-# Default target: the static game.
-FROM nginx:1.31.10-alpine3.24@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae AS web
+# Default target: the static game. The unprivileged nginx image runs the master
+# as uid 101 and listens on 8080 (docs/THREAT_MODEL.md TM-21).
+FROM nginxinc/nginx-unprivileged:1.31.7-alpine3.24@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e AS web
 # Access logging off, error logging kept — see nginx.conf and docs/OBSERVABILITY_PRIVACY.md.
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
-EXPOSE 80
+EXPOSE 8080

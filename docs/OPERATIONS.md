@@ -33,6 +33,7 @@ rather than silently falling back to a default.
 | `MEXE_MAX_CONNECTIONS`     | `2000`      | Global WebSocket admission cap. Beyond it, new sockets are closed with `capacity`. |
 | `MEXE_MAX_CONNECTIONS_PER_IP` | `20`     | Per-IP admission cap, same refusal.                          |
 | `MEXE_MAX_ROOM_CREATES_PER_IP` | `20`    | Rooms one source may create per minute. Over it, `create_room` is refused with `room_create_limit`. Raise it behind a reverse proxy, where every client shares one address. |
+| `MEXE_BANNED_IPS`          | unset       | Comma-separated client addresses refused at the WebSocket door with `1008` (`banned`). Compared against the address resolved with `MEXE_TRUSTED_PROXY_HOPS`, so behind Traefik it names the client, not the proxy. Operator-applied after a report arrives out of band; there is no in-product report flow. |
 | `MEXE_ALLOWED_ORIGINS`     | unset       | Comma-separated browser origins allowed to open a WebSocket (e.g. `https://mexe.example,http://localhost:5173`), or `*` for any. **Required in production** — the server refuses to start without it. Unset in development means no check. |
 | `MEXE_TRUSTED_PROXY_HOPS`  | `0`         | Reverse proxies in front of the server. `0` ignores `X-Forwarded-For`; `n` reads the client address `n` entries from the right of that header. Only raise it when the server's port is unreachable except through those proxies. |
 | `MEXE_DISCONNECT_GRACE_MS` | `30000`     | Seeds a new room's reconnect grace and bounds the room sweep. A lobby timer preset replaces the room's own value (Casual/Off 60s, Fast 30s). |
@@ -406,13 +407,15 @@ three-engine form, not the Chromium-only PR variant — see [TESTING.md](TESTING
   one instance, and a restart ends every match.
 - **Online alpha scope.** Private rooms by code only — no matchmaking, no accounts, no
   ranked play, no chat, no rematch online.
-- **Rate limiting is admission caps plus per-connection and per-source guards, not general
-  throttling.** Global and per-IP connection caps refuse new sockets at the door; the flood
-  guard closes a looping client (close code `1008`); ten failed room-code guesses close the
-  guessing connection (also `1008`); `MEXE_MAX_ROOM_CREATES_PER_IP` bounds room creation per
-  source per minute (a create-then-drop loop is the only way to park rooms against
-  `MEXE_MAX_ROOMS`, because leaving a room deletes an empty one); and full-state `resync`
-  requests are capped at five per connection per ten seconds and silently dropped above that.
+- **Rate limiting is admission caps plus edge and per-source guards, not general
+  throttling.** nginx refuses more than 100 r/s from one address (burst 300) and caps request
+  bodies at 1 KB; the Traefik compose files apply a per-client limit to the page (100 r/s,
+  burst 300) and to WebSocket handshakes (20 r/s, burst 40). The server keeps its global and
+  per-IP connection caps, closes a looping client (`1008`), closes a connection after ten
+  failed room-code guesses (also `1008`), bounds room creation per source per minute with
+  `MEXE_MAX_ROOM_CREATES_PER_IP` (a create-then-drop loop is the only way to park rooms against
+  `MEXE_MAX_ROOMS`, because leaving a room deletes an empty one), and caps full-state `resync`
+  at five per connection per ten seconds. `MEXE_BANNED_IPS` refuses a named source entirely.
   A distributed abuser that stays under every one of those is not throttled further.
 - **Per-address limits need `MEXE_TRUSTED_PROXY_HOPS` when the server sits behind a proxy.**
   `X-Forwarded-For` is client-settable, so it is ignored by default — trusting it unasked

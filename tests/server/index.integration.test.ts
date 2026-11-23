@@ -251,7 +251,9 @@ describe('server/index.ts connection caps (Phase 18)', () => {
 
 // Fake secrets: if any of these ever turns up in a log line, a metric or /health, the redaction
 // they are standing in for has stopped working.
-const CANARY_NAME = 'SECRET_PLAYER_NAME_123';
+// Survives the server's name sanitizer and is exactly MAX_NAME_LENGTH, so a leak cannot hide
+// behind sanitization — the test compares what a player would actually see.
+const CANARY_NAME = 'SECRETPLAYER';
 const CANARY_TOKEN_MARKER = 'SECRET_RECONNECT_TOKEN_789';
 const METRICS_TOKEN = 'metrics-token-for-tests-0123456789';
 
@@ -321,7 +323,7 @@ describe('server observability is privacy-safe (/metrics, /health, logs)', () =>
     expect(body).not.toContain(token);
     // The only label in the whole exposition is the fixed-set rejection reason.
     const labels = [...body.matchAll(/\{([^}]*)\}/g)].map((m) => m[1]);
-    for (const label of labels) expect(label).toMatch(/^reason="(global_cap|ip_cap|origin)"$/);
+    for (const label of labels) expect(label).toMatch(/^reason="(global_cap|ip_cap|origin|banned)"$/);
 
     host.close();
     guest.close();
@@ -405,5 +407,24 @@ describe('/metrics is closed by default in production', () => {
     expect((await fetch(`http://localhost:${PORT}/metrics`, { headers: { authorization: 'Bearer anything' } })).status).toBe(404);
     // /health stays open — load balancers and the Docker healthcheck depend on it.
     expect((await fetch(`http://localhost:${PORT}/health`)).status).toBe(200);
+  });
+});
+
+describe('an operator ban list refuses the source at the door (TM-20)', () => {
+  const PORT = 8799;
+  let server: Server;
+
+  beforeAll(async () => {
+    server = await startServer(PORT, { MEXE_TEST_SEED: '2', MEXE_BANNED_IPS: '127.0.0.1,::1' });
+  }, 30_000);
+
+  afterAll(() => {
+    stopServer(server);
+  });
+
+  it('closes a banned source with 1008 and keeps the process serving health', async () => {
+    const banned = await Client.open(PORT);
+    expect(await banned.closed()).toBe(1008);
+    expect((await health(PORT)).ok).toBe(true);
   });
 });

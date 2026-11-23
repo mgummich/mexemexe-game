@@ -193,6 +193,74 @@ describe('AI and timer settings', () => {
   });
 });
 
+describe('sanitize progress at the persistence boundary', () => {
+  it('replaces a corrupt progress block field by field instead of merging it through', () => {
+    const raw = JSON.stringify({
+      version: 1,
+      progress: { lastSeed: 'oops', tutorialCompleted: 'yes', gamesStarted: 'oops', headToHead: null },
+    });
+    expect(parseSave(raw).progress).toEqual(DEFAULT_PROGRESS);
+  });
+
+  it('keeps a valid progress block intact', () => {
+    const progress = { lastSeed: 99, tutorialCompleted: true, gamesStarted: 4, headToHead: { cida: { wins: 2, losses: 3 } } };
+    expect(parseSave(JSON.stringify({ version: 1, progress })).progress).toEqual(progress);
+  });
+
+  it('drops unknown personality keys and defaults a malformed tally without losing the others', () => {
+    const progress = {
+      headToHead: { cida: { wins: 2, losses: 1 }, ghost: { wins: 9, losses: 9 }, ze: { wins: 'x', losses: 2 } },
+    };
+    expect(parseSave(JSON.stringify({ version: 1, progress })).progress.headToHead).toEqual({
+      cida: { wins: 2, losses: 1 },
+      ze: { wins: 0, losses: 2 },
+    });
+  });
+
+  it('refuses negative and non-integer counters', () => {
+    const progress = { gamesStarted: -1, headToHead: { cida: { wins: -2, losses: 1.5 } } };
+    expect(parseSave(JSON.stringify({ version: 1, progress })).progress).toEqual({
+      ...DEFAULT_PROGRESS,
+      headToHead: { cida: { wins: 0, losses: 0 } },
+    });
+  });
+
+  it('resets a non-object progress block instead of spreading its characters', () => {
+    expect(parseSave(JSON.stringify({ version: 1, progress: 'oops' })).progress).toEqual(DEFAULT_PROGRESS);
+    expect(parseSave(JSON.stringify({ version: 1, progress: [1, 2] })).progress).toEqual(DEFAULT_PROGRESS);
+  });
+
+  it('clamps stored volumes to 0-100 and defaults non-boolean switches', () => {
+    const settings = { sfxVolume: 999, musicVolume: -20, muted: 'yes', largeText: 1, locale: 'xx' };
+    const out = parseSave(JSON.stringify({ version: 1, settings })).settings;
+    expect(out.sfxVolume).toBe(100);
+    expect(out.musicVolume).toBe(0);
+    expect(out.muted).toBe(DEFAULT_SETTINGS.muted);
+    expect(out.largeText).toBe(DEFAULT_SETTINGS.largeText);
+    expect(out.locale).toBe(DEFAULT_SETTINGS.locale);
+  });
+
+  it('sanitizes the legacy settings key during migration', () => {
+    const storage = memoryStorage({ [OLD_SETTINGS_KEY]: JSON.stringify({ aiSpeed: 'warp', sfxVolume: 999, muted: 'yes' }) });
+    const { settings } = loadSave(storage, {});
+    expect(settings.aiSpeed).toBe(DEFAULT_SETTINGS.aiSpeed);
+    expect(settings.sfxVolume).toBe(100);
+    expect(settings.muted).toBe(DEFAULT_SETTINGS.muted);
+  });
+
+  it('the reported reproduction — gamesStarted "oops", headToHead null, aiSpeed "warp", volume 999', () => {
+    const raw = JSON.stringify({
+      version: 1,
+      settings: { aiSpeed: 'warp', sfxVolume: 999 },
+      progress: { gamesStarted: 'oops', headToHead: null },
+    });
+    const save = parseSave(raw);
+    expect(save.progress).toEqual(DEFAULT_PROGRESS);
+    expect(save.settings.aiSpeed).toBe(DEFAULT_SETTINGS.aiSpeed);
+    expect(save.settings.sfxVolume).toBe(100);
+  });
+});
+
 describe('storeSave / clearSave', () => {
   it('round-trips through storage', () => {
     const storage = memoryStorage();

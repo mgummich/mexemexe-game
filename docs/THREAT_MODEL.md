@@ -30,6 +30,8 @@ passwords, no payments, no personal profiles and no database.**
       │  WebSocket JSON frames ───────────► parseClientMessage  (shape, size, version)
       │                                     RoomManager         (membership, seat, turn)
       │                                     src/rules           (legality)
+      │  WebSocket JSON frames ◄────────── parseServerMessage  (shape, size, version)
+      │                                     viewProjectionProblem (view can become state)
       │  HTTP asset/shell fetch ──────────► nginx (static files only, no app logic)
       │
       ├─ localStorage / sessionStorage  UNTRUSTED to the client itself → parseSave, token/endpoint pairing
@@ -41,7 +43,7 @@ passwords, no payments, no personal profiles and no database.**
       ├─ /metrics  token-gated in production, 404 without
       └─ stdout/stderr  redacted inside the logger, never written to disk by the app
 
-[ supply chain ]      3 runtime dependencies, lockfile committed, advisories audited nightly
+[ supply chain ]      2 runtime dependencies, lockfile committed, advisories audited nightly
 ```
 
 ## Threats
@@ -65,14 +67,15 @@ Priorities use the repo's own scale ([ARCHITECTURE_AUDIT.md](ARCHITECTURE_AUDIT.
 | TM-11 | The shipped debug surface exposes something | client | P2 | mitigated | `window.__MEXE__` is bounded by the client's own knowledge — redacted projection, no token, no online replay ([OBSERVABILITY_PRIVACY.md](OBSERVABILITY_PRIVACY.md)) |
 | TM-12 | Tampered `localStorage` changes gameplay | storage | P1 | mitigated | nothing persisted decides a legality question; `parseSave` falls back per field; a snapshot is validated by the same invariants the server asserts |
 | TM-13 | A stale cached client talks to a newer server | version | P2 | mitigated | `unsupported_version` on the first frame, with copy that tells the player to reload ([ARCHITECTURE.md](ARCHITECTURE.md) §Compatibility policy) |
-| TM-14 | Compromised or vulnerable dependency | supply chain | P2 | monitored | 3 runtime deps, lockfile committed, `npm ci` everywhere, advisories audited nightly, CodeQL on push |
+| TM-14 | Compromised or vulnerable dependency | supply chain | P2 | monitored | 2 runtime deps, lockfile committed, `npm ci` everywhere, advisories audited nightly, CodeQL on push |
 | TM-15 | No security headers on the static host | deployment | P2 | mitigated | `nginx.conf` sends a CSP with no script escape hatch (`'unsafe-inline'` for style only, no `'unsafe-eval'`), plus `nosniff`, `Referrer-Policy: no-referrer` and `X-Frame-Options: DENY`. Exercised against the built app in a browser; regression-guarded by `tests/deployment.test.ts` |
-| TM-16 | The server container runs as root | deployment | P2 | mitigated | the `server` image drops to the built-in `node` user and runs the local `tsx` bin rather than `npx`, so it needs no writable `$HOME`. CI builds the stage, boots it, reads `/health` and asserts the process user |
-| TM-21 | The `web` image's nginx master still runs as root | deployment | P3 | accepted | nginx's workers already drop to the `nginx` user; running the master unprivileged means a different base image and a port change through every compose file, for a process that serves static files and logs nothing |
-| TM-17 | A transpiler (`tsx` + `esbuild`) sits in the production server image | deployment | P2 | accepted | deliberate trade with named revisit conditions ([DEVELOPMENT.md](DEVELOPMENT.md) §Dependencies) |
-| TM-18 | Denial of service at volume | network | P2 | **not mitigated, by design** | this is an alpha for friends on a single process with no CDN or scrubbing in front. Stated, not pretended away ([MULTIPLAYER.md](MULTIPLAYER.md) §9) |
-| TM-19 | Timing or behavioural inference about an opponent (how long they thought) | client | P3 | not mitigated | inherent to a turn-based game played by humans; no hidden state is derivable from it |
-| TM-20 | A hostile *player* rather than a hostile client: stalling, rage-quitting, abusive display names | product | P3 | partially bounded | the turn timer ends a stalled turn; names are length-capped and sanitized server-side. There is no report/ban system and no chat to abuse |
+| TM-16 | The server container runs as root | deployment | P2 | mitigated | the `server` image declares `USER node` and runs a plain `node` process that needs no writable `$HOME`. CI builds the stage, boots it, reads `/health` and asserts the process user |
+| TM-21 | The `web` image's nginx master still runs as root | deployment | P3 | mitigated | the `web` stage is built from `nginxinc/nginx-unprivileged`, whose master runs as uid 101; the static server listens on 8080 because it can no longer bind 80. `tests/deployment.test.ts` guards the base image and port |
+| TM-17 | A transpiler (`tsx` + `esbuild`) sits in the production server image | deployment | P2 | mitigated | the server stage builds one ESM bundle with esbuild in a build layer, then copies only that bundle, `ws` and `package.json` into the runtime image. No `npm install`, `tsx` or `esbuild` reaches it; CI asserts the modules are absent ([DEVELOPMENT.md](DEVELOPMENT.md) §Dependencies) |
+| TM-18 | Denial of service at volume | network | P2 | bounded, by design | nginx refuses more than 100 r/s per source (burst 300) and caps request bodies at 1k; the Traefik compose files add a per-client rate limit to the page and to WebSocket handshakes; the server keeps its per-source admission and message budgets. Bandwidth or connection saturation below those ceilings is a hosting problem this alpha does not solve ([MULTIPLAYER.md](MULTIPLAYER.md) §9) |
+| TM-19 | Timing or behavioural inference about an opponent (how long they thought) | client | P3 | accepted | inherent to a turn-based game played by humans; a player sees their own clock and nothing about the opponent's hidden state, so no rule information is derivable from response timing |
+| TM-20 | A hostile *player* rather than a hostile client: stalling, rage-quitting, abusive display names | product | P3 | bounded | the turn timer and missed-turn limit end a stalled turn; names are normalized, stripped to letters/digits/spaces and cut to 12 code points server-side, so a modified client cannot inject control, bidi or zero-width characters. `MEXE_BANNED_IPS` is the operator's ban lever. There is still no in-product report flow — reports arrive out of band — and no chat to abuse |
+| TM-22 | A malformed or hostile frame reaches the client (server regression, protocol change on one side, a server the player was pointed at) | wire → client | P1 | mitigated | `parseServerMessage` refuses anything that is not a protocol frame — version, type, per-type fields and wire bounds — before the transport stores a token or a listener reads it. The view-as-state question stays with `viewProjectionProblem`/the digest (MULTIPLAYER.md §5a). `tests/net/parse-server-message.test.ts` |
 
 ## What this model deliberately does not include
 

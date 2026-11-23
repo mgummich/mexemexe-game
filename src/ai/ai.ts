@@ -74,7 +74,8 @@ export interface AiPlayer {
 }
 
 /** All personalities are deterministic: sorted iteration, first hit wins. */
-export type Personality = 'cida' | 'juninho' | 'bia' | 'ze';
+export const PERSONALITIES = ['cida', 'juninho', 'bia', 'ze'] as const;
+export type Personality = (typeof PERSONALITIES)[number];
 
 function sortCards(cards: readonly Card[]): Card[] {
   return [...cards].sort((a, b) => (a.id < b.id ? -1 : 1));

@@ -11,11 +11,11 @@ function swVersionPlugin(): Plugin {
     name: 'mexe-sw-version',
     apply: 'build',
     closeBundle() {
-      const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf-8')) as {
+      const pkg = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, 'package.json'), 'utf-8')) as {
         version: string;
       };
 
-      const swPath = path.resolve(__dirname, 'dist/sw.js');
+      const swPath = path.resolve(import.meta.dirname, 'dist/sw.js');
       const sw = fs.readFileSync(swPath, 'utf-8');
 
       const placeholder = '__BUILD_VERSION__';
@@ -28,7 +28,7 @@ function swVersionPlugin(): Plugin {
 }
 
 const pkgVersion = (
-  JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf-8')) as { version: string }
+  JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, 'package.json'), 'utf-8')) as { version: string }
 ).version;
 
 export default defineConfig({

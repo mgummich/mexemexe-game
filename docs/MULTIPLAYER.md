@@ -539,8 +539,15 @@ before any game logic, and the shared rules function is the last word.
 
 ### 5a. The server-to-client direction
 
-The server is trusted, but the wire is still a boundary, so the view a client
-receives is checked before it becomes local state. `viewProjectionProblem`
+The server is trusted, but the wire is still a boundary, so a frame is checked
+twice before it becomes local state. `parseServerMessage`
+(`src/net/protocol.ts`) decides whether the text is a protocol frame at all —
+version, type, and each type's own fields and wire bounds. A `room_joined`
+whose `token` is not a string, a view whose `players` is not an array, or a
+frame past a size bound stops here, before the transport stores a token or a
+listener meets a shape its type does not describe.
+
+Then the view itself is checked. `viewProjectionProblem`
 (`src/net/viewToState.ts`) answers one question — can `activeSeat` be resolved
 to a player in this view? — and `viewToState` refuses to project a view that
 fails it rather than producing a `GameState` whose active player is
@@ -935,6 +942,13 @@ so a half-open socket cannot hold a seat `connected` until TCP gives up. Every
 budget is windowed and its map pruned by the existing sweep, so no counter
 collection grows with traffic.
 
+The static edge adds a request-rate bound: nginx refuses more than 100 r/s from
+one address (burst 300) and caps request bodies at 1 KB, and the Traefik compose
+files apply a 100 r/s page limit and a 20 r/s WebSocket-handshake limit per
+client. Those are per-request limits; a WebSocket's messages stay bounded by the
+server's flood guard, and a client address banned by the operator
+(`MEXE_BANNED_IPS`) is closed with `1008` before it can occupy a seat.
+
 Credentials use `node:crypto`, never the gameplay RNG: session tokens are
 `randomUUID`, room codes are `randomInt` over the 28-symbol alphabet and
 retried on collision. The gameplay deal stays seeded and deterministic, and its
@@ -955,10 +969,11 @@ is client-settable and is ignored at the default of 0, and read only that many
 entries from the right once set. `Origin` is a stated policy — production must
 name its allowed origins or say `*` — and never authentication; see
 [OPERATIONS.md](OPERATIONS.md) for why a missing header is still accepted and
-why the server refuses to start on silence. Explicitly *not* mitigated: denial of service at volume,
-room-code brute force from a large connection farm, timing/behavioural
-collusion. Frame size (16 KiB) is enforced at the server; a client-supplied
-state hash is never accepted, only ever sent.
+why the server refuses to start on silence. Accepted residuals: bandwidth or
+connection saturation below the edge rate limits, room-code brute force from a
+large connection farm, and timing/behavioural inference (inherent to playing a
+turn-based game with humans). Frame size (16 KiB) is enforced at the server; a
+client-supplied state hash is never accepted, only ever sent.
 
 ## 10. Deployment notes
 
