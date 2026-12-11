@@ -4,7 +4,7 @@
  * See docs/MULTIPLAYER.md for the design this implements.
  */
 import { fnv1a } from '../rules/hash';
-import type { Card, GameState, Meld, ReasonCode, RulesConfig } from '../rules/types';
+import { SUITS, type Card, type GameState, type Meld, type ReasonCode, type RulesConfig } from '../rules/types';
 
 /** Bumped to 8 for the casual matchmaking queue: the client gained `join_queue`/`cancel_queue`
  * and the server gained `queue_state`. A v7 client cannot queue at all, so it must not be left
@@ -23,6 +23,15 @@ export const ROOM_CODE_LENGTH = 5;
 /** Seats a room has, and therefore the largest match. Player *count* legality for a deal is the
  * rules' own (`createNewGame` refuses outside 2-4); this is the table's size. */
 export const MAX_SEATS = 4;
+
+/** Longest display name a seat can hold. The client input enforces it and the server trims to it
+ * — one contract, so a hostile client cannot park a 16 KiB name in every room payload. */
+export const MAX_NAME_LENGTH = 12;
+
+/** Fewest visible characters a display name may have. One character is an initial, not a name,
+ * and the seat badge already shows that initial. Presentation rule, shared so the server's
+ * sanitizer and the client's input agree on what an acceptable name looks like. */
+export const MIN_NAME_LENGTH = 2;
 
 // ---------------------------------------------------------------------------
 // Error codes (docs/MULTIPLAYER.md §5)
@@ -65,7 +74,8 @@ export type ServerErrorCode = (typeof SERVER_ERROR_CODES)[number];
 // Room settings (docs/MULTIPLAYER.md §7)
 // ---------------------------------------------------------------------------
 
-export type TimerMode = 'off' | 'casual' | 'fast' | 'blitz' | 'timeattack' | 'custom';
+export const TIMER_MODES = ['off', 'casual', 'fast', 'blitz', 'timeattack', 'custom'] as const;
+export type TimerMode = (typeof TIMER_MODES)[number];
 
 /**
  * Fairness-affecting room configuration. Chosen by the host in the lobby and frozen the moment
@@ -1013,5 +1023,233 @@ export function parseClientMessage(raw: string): ClientMessage | { error: string
     }
     default:
       return { error: 'unknown type' };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Server-inbound boundary — the client's mirror of the validator above. The
+// server is trusted as an author, but the wire is still a boundary: a frame
+// becomes a typed `ServerMessage` here or not at all. Never throws.
+// ---------------------------------------------------------------------------
+
+/** Developer detail on an `error` frame is longer than a name but still bounded. */
+const MAX_ERROR_TEXT = 256;
+/** A refusal lists the reasons it found; a proposal cannot produce more than a turn's melds. */
+const MAX_REASONS = 8;
+/** One frame's worth of cards: the deck bound used by the proposal validator above. */
+const MAX_VIEW_CARDS = 120;
+const ROOM_SETTING_NUMBERS: readonly Exclude<keyof RoomSettings, 'timerMode'>[] = [
+  'turnMs', 'mexeBonusMs', 'warnMs', 'reconnectGraceMs', 'missedTurnLimit', 'startClockMs',
+  'incrementMs', 'panicMs', 'panicUses', 'lastBreathMs', 'freezeMs', 'freezeUses', 'maxDebtMs',
+];
+const QUEUE_STATUSES: readonly QueueStatus[] = ['idle', 'queued', 'matched', 'expired'];
+const ACTIVITY_KIND_LIST: readonly ActivityKind[] = ACTIVITY_KINDS;
+const REACTION_LIST: readonly ReactionId[] = REACTIONS;
+
+function isObj(v: unknown): v is Record<string, unknown> {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+function isCount(v: unknown, max = Number.MAX_SAFE_INTEGER): v is number {
+  return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= max;
+}
+
+function isSeat(v: unknown): v is number {
+  return isCount(v, MAX_SEATS - 1);
+}
+
+function isNode(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v);
+}
+
+function isArrayOf<T>(v: unknown, guard: (x: unknown) => x is T, max: number): v is T[] {
+  return Array.isArray(v) && v.length <= max && v.every(guard);
+}
+
+function isNumberArray(v: unknown): v is number[] {
+  return isArrayOf(v, isNode, MAX_SEATS);
+}
+
+/** `isStr` takes an optional length, so it cannot be passed straight to `every` as a guard. */
+function isStrArray(v: unknown, max: number): v is string[] {
+  return Array.isArray(v) && v.length <= max && v.every((x) => isStr(x));
+}
+
+function isCard(v: unknown): v is Card {
+  if (!isObj(v) || !isStr(v.id) || !isCount(v.deckId, 8)) return false;
+  if (typeof v.isJoker !== 'boolean') return false;
+  if (v.isJoker) return v.suit === null && v.rank === null;
+  if (typeof v.suit !== 'string' || !(SUITS as readonly string[]).includes(v.suit)) return false;
+  return typeof v.rank === 'number' && Number.isInteger(v.rank) && v.rank >= 1 && v.rank <= 13;
+}
+
+function isMeld(v: unknown): v is Meld {
+  return isObj(v) && isStr(v.id) && isArrayOf(v.cards, isCard, MAX_VIEW_CARDS);
+}
+
+function isRoomSettings(v: unknown): v is RoomSettings {
+  if (!isObj(v)) return false;
+  if (typeof v.timerMode !== 'string' || !(TIMER_MODES as readonly string[]).includes(v.timerMode)) return false;
+  return ROOM_SETTING_NUMBERS.every((field) => isNode(v[field]));
+}
+
+function isPlayerSummary(v: unknown): v is RoomPlayerSummary {
+  return isObj(v) && isSeat(v.seat) && isStr(v.name) && typeof v.ready === 'boolean'
+    && typeof v.connected === 'boolean' && isCount(v.wins);
+}
+
+function isMatchSummary(v: unknown): v is MatchSummary {
+  return isObj(v) && isStr(v.matchId) && isCount(v.seq)
+    && (v.winnerSeat === null || isSeat(v.winnerSeat))
+    && (v.winnerName === null || isStr(v.winnerName))
+    && typeof v.stalemate === 'boolean' && isNode(v.durationSec);
+}
+
+function isActivity(v: unknown): v is ActivityEvent {
+  if (!isObj(v) || !isCount(v.seq) || typeof v.kind !== 'string'
+    || !(ACTIVITY_KIND_LIST as readonly string[]).includes(v.kind)) return false;
+  if (v.seat !== undefined && !isSeat(v.seat)) return false;
+  if (v.name !== undefined && !isStr(v.name)) return false;
+  if (v.reaction !== undefined
+    && (typeof v.reaction !== 'string' || !(REACTION_LIST as readonly string[]).includes(v.reaction))) return false;
+  return true;
+}
+
+function isParty(v: unknown): v is PartyState {
+  return isObj(v) && isArrayOf(v.matches, isMatchSummary, MAX_MATCH_HISTORY)
+    && isArrayOf(v.activity, isActivity, MAX_ACTIVITY);
+}
+
+function isRoomListing(v: unknown): v is RoomListing {
+  return isObj(v) && isStr(v.code, 16) && isStr(v.hostName)
+    && isCount(v.players, MAX_SEATS) && isCount(v.capacity, MAX_SEATS)
+    && (v.status === 'waiting' || v.status === 'full')
+    && typeof v.timerMode === 'string' && (TIMER_MODES as readonly string[]).includes(v.timerMode);
+}
+
+function isPlayerView(v: unknown): v is PlayerView {
+  return isObj(v) && isSeat(v.seat) && isStr(v.id) && isStr(v.name)
+    && isCount(v.handCount, MAX_VIEW_CARDS)
+    && (v.hand === undefined || isArrayOf(v.hand, isCard, MAX_VIEW_CARDS));
+}
+
+function isGameView(v: unknown): v is GameView {
+  if (!isObj(v) || !isSeat(v.seat) || !isStr(v.matchId) || !isStr(v.hash)) return false;
+  if (!isArrayOf(v.players, isPlayerView, MAX_SEATS)) return false;
+  if (!isArrayOf(v.table, isMeld, MAX_VIEW_CARDS)) return false;
+  if (!isCount(v.drawCount, MAX_VIEW_CARDS) || !isSeat(v.activeSeat)) return false;
+  if (!isCount(v.turn) || !isCount(v.rev)) return false;
+  if (v.phase !== 'playing' && v.phase !== 'finished') return false;
+  if (v.winnerId !== null && !isStr(v.winnerId)) return false;
+  if (!isObj(v.config) || !isCount(v.config.deckCount, 8) || !isCount(v.config.jokersPerDeck, 8)
+    || !isCount(v.config.handSize, MAX_VIEW_CARDS)) return false;
+  if (!isRoomSettings(v.settings)) return false;
+  if (v.turnMsLeft !== null && !isNode(v.turnMsLeft)) return false;
+  if (!isNumberArray(v.clocksMs) || !isNumberArray(v.panicLeft) || !isNumberArray(v.freezeLeft)
+    || !isNumberArray(v.debtMs) || !isNumberArray(v.missedTurns) || !isNumberArray(v.seats)) return false;
+  return typeof v.mexeBonusClaimed === 'boolean';
+}
+
+/**
+ * Pure: parse one frame the server sent into a typed `ServerMessage`, or null when it is not one.
+ * The client calls this before anything acts on a frame — the transport stores `token`s, and the
+ * session/lobby read nested state, so a `null`, an array or a wrong-shaped payload must stop here
+ * rather than throw at `msg.type` or overwrite a live session key with garbage.
+ *
+ * The view itself is checked for shape and bounds, not re-derived: `viewProjectionProblem` (see
+ * docs/MULTIPLAYER.md §5a) owns "can this view become a state", and the state digest owns
+ * "does this view agree with ours". This function owns "is this a frame of the protocol at all".
+ */
+export function parseServerMessage(raw: string): ServerMessage | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!isObj(parsed)) return null;
+  if (parsed.v !== PROTOCOL_VERSION) return null;
+  if (!isStr(parsed.type, 32)) return null;
+  const o = parsed;
+
+  switch (o.type) {
+    case 'room_joined': {
+      if (!isStr(o.code, 16) || !isSeat(o.seat) || !isStr(o.token)) return null;
+      if (!isArrayOf(o.players, isPlayerSummary, MAX_SEATS) || !isRoomSettings(o.settings)) return null;
+      if (!isSeat(o.hostSeat) || !isParty(o.party) || !isRoomVisibility(o.visibility)) return null;
+      return {
+        v: PROTOCOL_VERSION, type: 'room_joined', code: o.code, seat: o.seat, token: o.token,
+        players: o.players, settings: o.settings, hostSeat: o.hostSeat, party: o.party, visibility: o.visibility,
+      };
+    }
+    case 'room_state': {
+      if (!isArrayOf(o.players, isPlayerSummary, MAX_SEATS) || !isRoomSettings(o.settings)) return null;
+      if (!isSeat(o.hostSeat) || typeof o.locked !== 'boolean' || !isParty(o.party)
+        || !isRoomVisibility(o.visibility)) return null;
+      return {
+        v: PROTOCOL_VERSION, type: 'room_state', players: o.players, settings: o.settings,
+        hostSeat: o.hostSeat, locked: o.locked, party: o.party, visibility: o.visibility,
+      };
+    }
+    case 'room_list': {
+      if (!isStr(o.reqId) || !isArrayOf(o.rooms, isRoomListing, MAX_ROOM_LISTINGS)) return null;
+      return { v: PROTOCOL_VERSION, type: 'room_list', reqId: o.reqId, rooms: o.rooms };
+    }
+    case 'game_started':
+    case 'state_sync': {
+      if (!isGameView(o.view)) return null;
+      return { v: PROTOCOL_VERSION, type: o.type, view: o.view };
+    }
+    case 'proposal_rejected': {
+      if (!isStr(o.reqId) || !isStrArray(o.reasons, MAX_REASONS)) return null;
+      return { v: PROTOCOL_VERSION, type: 'proposal_rejected', reqId: o.reqId, reasons: o.reasons as ReasonCode[] };
+    }
+    case 'turn_timeout':
+    case 'player_disconnected':
+    case 'player_reconnected': {
+      if (!isSeat(o.seat)) return null;
+      return { v: PROTOCOL_VERSION, type: o.type, seat: o.seat };
+    }
+    case 'game_over': {
+      if (o.winnerId !== null && !isStr(o.winnerId)) return null;
+      if (typeof o.stalemate !== 'boolean' || !isGameView(o.view)) return null;
+      const move = o.winningMove;
+      if (move !== null && !(isObj(move) && isSeat(move.seat) && isCount(move.cardsPlayed, MAX_VIEW_CARDS))) return null;
+      return {
+        v: PROTOCOL_VERSION, type: 'game_over', winnerId: o.winnerId, stalemate: o.stalemate,
+        view: o.view, winningMove: move as WinningMove | null,
+      };
+    }
+    case 'player_reaction': {
+      if (!isSeat(o.seat) || typeof o.reaction !== 'string'
+        || !(REACTION_LIST as readonly string[]).includes(o.reaction)) return null;
+      return { v: PROTOCOL_VERSION, type: 'player_reaction', seat: o.seat, reaction: o.reaction as ReactionId };
+    }
+    case 'error': {
+      if (typeof o.code !== 'string' || !(SERVER_ERROR_CODES as readonly string[]).includes(o.code)) return null;
+      if (!isStr(o.message, MAX_ERROR_TEXT)) return null;
+      if (o.reqId !== undefined && !isStr(o.reqId)) return null;
+      return {
+        v: PROTOCOL_VERSION, type: 'error', code: o.code as ServerErrorCode, message: o.message,
+        ...(o.reqId === undefined ? {} : { reqId: o.reqId as string }),
+      };
+    }
+    case 'pong':
+      return { v: PROTOCOL_VERSION, type: 'pong' };
+    case 'queue_state': {
+      if (typeof o.status !== 'string' || !(QUEUE_STATUSES as readonly string[]).includes(o.status)) return null;
+      if (!isQueueTarget(o.target)) return null;
+      if (o.token !== undefined && !isStr(o.token)) return null;
+      if (o.reqId !== undefined && !isStr(o.reqId)) return null;
+      if (o.players !== undefined && !isCount(o.players, MAX_SEATS)) return null;
+      return {
+        v: PROTOCOL_VERSION, type: 'queue_state', status: o.status as QueueStatus, target: o.target,
+        ...(o.reqId === undefined ? {} : { reqId: o.reqId as string }),
+        ...(o.token === undefined ? {} : { token: o.token as string }),
+        ...(o.players === undefined ? {} : { players: o.players as number }),
+      };
+    }
+    default:
+      return null;
   }
 }

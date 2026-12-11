@@ -30,6 +30,10 @@ export interface Config {
   /** Browser origins allowed to open a WebSocket. Empty means "do not check" — see
    * `originAllowed` in server/connections.ts for why that is the honest default. */
   readonly allowedOrigins: readonly string[];
+  /** Client addresses refused at the door, compared exactly against the address resolved with
+   * `trustedProxyHops`. An operator control, not an automatic system: reports arrive out of band,
+   * and an empty list (the default) admits everyone the caps allow. */
+  readonly bannedIps: readonly string[];
 }
 
 const DEFAULT_PORT = 8787;
@@ -90,6 +94,17 @@ function parseOrigins(raw: string | undefined): readonly string[] {
     .filter((o) => o !== '');
 }
 
+/** Comma-separated exact addresses. Deliberately not validated as IP literals: the comparison is
+ * against whatever `clientIp` resolved (IPv4, IPv6, or a Unix socket path), and rejecting a typo
+ * here would not make a ban match anything. */
+function parseBannedIps(raw: string | undefined): readonly string[] {
+  if (!raw) return [];
+  return raw
+    .split(',')
+    .map((ip) => ip.trim())
+    .filter((ip) => ip !== '');
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
   const mode = parseMode(env);
   // MEXE_TEST_SEED=0 is falsy, so it's treated as unset (parsePositiveInt would reject 0 anyway) — fine, 0 isn't a meaningful seed distinct from unset.
@@ -128,6 +143,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     testSeed,
     metricsToken: metricsToken || undefined,
     allowedOrigins,
+    bannedIps: parseBannedIps(env.MEXE_BANNED_IPS),
   };
 }
 

@@ -1,4 +1,4 @@
-import type { AiSpeed, Difficulty } from '../ai/ai';
+import { PERSONALITIES, type AiSpeed, type Difficulty } from '../ai/ai';
 import type { Locale } from '../localization/i18n';
 import { AVATARS, CARD_BACKS, DEFAULT_AVATAR, DEFAULT_CARD_BACK, DEFAULT_TABLE_THEME, resolveCosmeticId, TABLE_THEMES } from '../cosmetics';
 import { BLITZ_TURN_BOUNDS, type BlitzDifficulty } from '../game-state/timing';
@@ -97,11 +97,27 @@ export interface Save {
 export const DEFAULT_SETTINGS: Settings = { muted: false, sfxVolume: 80, musicVolume: 55, musicEnabled: false, musicContextAware: true, reducedMotion: false, locale: 'pt', largeText: false, helperMode: 'standard', batterySaver: false, aiDifficulty: 'smart', aiSpeed: 'normal', aiExplain: 'simple', timerTickSound: true, haptics: false, speedMode: 'off', blitzTurnMs: 9_000, blitzPanic: true, blitzLastBreath: true, commitPlay: false };
 const HELPER_MODES: readonly HelperMode[] = ['beginner', 'standard', 'expert'];
 const SPEED_MODES: readonly Settings['speedMode'][] = ['off', 'easy', 'medium', 'hard', 'expert', 'custom', 'tempo'];
+const LOCALES: readonly Locale[] = ['pt', 'en'];
 
 /** A stored number outside its bounds is clamped, like every other untrusted stored value here. */
-function clampMs(value: unknown, [lo, hi]: readonly [number, number], fallback: number): number {
+function clampInt(value: unknown, [lo, hi]: readonly [number, number], fallback: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
   return Math.min(hi, Math.max(lo, Math.round(value)));
+}
+/** A stored boolean that is not a boolean is garbage, not a truthy preference. */
+function boolOr(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback;
+}
+/** A stored count: finite, non-negative and exactly representable. Anything else falls back. */
+function countOr(value: unknown, fallback: number): number {
+  return Number.isSafeInteger(value) && (value as number) >= 0 ? (value as number) : fallback;
+}
+/** Stored JSON is a trust boundary: a block that is not an object contributes nothing rather than
+ * spread its characters/indices into the merge. */
+function asObject(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
 }
 export const AI_DIFFICULTIES: readonly Difficulty[] = ['beginner', 'casual', 'smart', 'expert'];
 export const AI_SPEEDS: readonly AiSpeed[] = ['instant', 'fast', 'normal', 'slow'];
@@ -117,8 +133,8 @@ export const DEFAULT_COSMETICS: Cosmetics = { tableTheme: DEFAULT_TABLE_THEME, c
 const DEFAULT_SAVE: Save = { version: 1, settings: { ...DEFAULT_SETTINGS }, progress: { ...DEFAULT_PROGRESS }, cosmetics: { ...DEFAULT_COSMETICS } };
 
 /** Unknown/removed ids (stale save, deleted catalog entry) fall back to defaults instead of crashing. */
-function sanitizeCosmetics(partial: Partial<Cosmetics> | undefined): Cosmetics {
-  const merged = { ...DEFAULT_COSMETICS, ...(partial ?? {}) };
+function sanitizeCosmetics(partial: unknown): Cosmetics {
+  const merged = { ...DEFAULT_COSMETICS, ...(asObject(partial) as Partial<Cosmetics>) };
   return {
     tableTheme: resolveCosmeticId(TABLE_THEMES, merged.tableTheme, DEFAULT_TABLE_THEME),
     cardBack: resolveCosmeticId(CARD_BACKS, merged.cardBack, DEFAULT_CARD_BACK),
@@ -126,23 +142,55 @@ function sanitizeCosmetics(partial: Partial<Cosmetics> | undefined): Cosmetics {
   };
 }
 
-/** Unknown/corrupt stored value falls back to 'standard' instead of surviving as garbage. */
-function sanitizeSettings(partial: Partial<Settings> | undefined): Settings {
-  const merged = { ...DEFAULT_SETTINGS, ...(partial ?? {}) };
+/** Unknown/corrupt stored value falls back per field instead of surviving as garbage. */
+function sanitizeSettings(partial: unknown): Settings {
+  const merged = { ...DEFAULT_SETTINGS, ...(asObject(partial) as Partial<Settings>) };
   return {
-    ...merged,
-    helperMode: HELPER_MODES.includes(merged.helperMode) ? merged.helperMode : 'standard',
-    batterySaver: typeof merged.batterySaver === 'boolean' ? merged.batterySaver : DEFAULT_SETTINGS.batterySaver,
+    muted: boolOr(merged.muted, DEFAULT_SETTINGS.muted),
+    sfxVolume: clampInt(merged.sfxVolume, [0, 100], DEFAULT_SETTINGS.sfxVolume),
+    musicVolume: clampInt(merged.musicVolume, [0, 100], DEFAULT_SETTINGS.musicVolume),
+    musicEnabled: boolOr(merged.musicEnabled, DEFAULT_SETTINGS.musicEnabled),
+    musicContextAware: boolOr(merged.musicContextAware, DEFAULT_SETTINGS.musicContextAware),
+    reducedMotion: boolOr(merged.reducedMotion, DEFAULT_SETTINGS.reducedMotion),
+    locale: oneOf(LOCALES, merged.locale, DEFAULT_SETTINGS.locale),
+    largeText: boolOr(merged.largeText, DEFAULT_SETTINGS.largeText),
+    helperMode: oneOf(HELPER_MODES, merged.helperMode, 'standard'),
+    batterySaver: boolOr(merged.batterySaver, DEFAULT_SETTINGS.batterySaver),
     aiDifficulty: oneOf(AI_DIFFICULTIES, merged.aiDifficulty, DEFAULT_SETTINGS.aiDifficulty),
     aiSpeed: oneOf(AI_SPEEDS, merged.aiSpeed, DEFAULT_SETTINGS.aiSpeed),
     aiExplain: oneOf(AI_EXPLAIN_MODES, merged.aiExplain, DEFAULT_SETTINGS.aiExplain),
-    timerTickSound: typeof merged.timerTickSound === 'boolean' ? merged.timerTickSound : DEFAULT_SETTINGS.timerTickSound,
-    haptics: typeof merged.haptics === 'boolean' ? merged.haptics : DEFAULT_SETTINGS.haptics,
+    timerTickSound: boolOr(merged.timerTickSound, DEFAULT_SETTINGS.timerTickSound),
+    haptics: boolOr(merged.haptics, DEFAULT_SETTINGS.haptics),
     speedMode: oneOf(SPEED_MODES, merged.speedMode, DEFAULT_SETTINGS.speedMode),
-    blitzTurnMs: clampMs(merged.blitzTurnMs, BLITZ_TURN_BOUNDS, DEFAULT_SETTINGS.blitzTurnMs),
-    blitzPanic: typeof merged.blitzPanic === 'boolean' ? merged.blitzPanic : DEFAULT_SETTINGS.blitzPanic,
-    blitzLastBreath: typeof merged.blitzLastBreath === 'boolean' ? merged.blitzLastBreath : DEFAULT_SETTINGS.blitzLastBreath,
-    commitPlay: typeof merged.commitPlay === 'boolean' ? merged.commitPlay : DEFAULT_SETTINGS.commitPlay,
+    blitzTurnMs: clampInt(merged.blitzTurnMs, BLITZ_TURN_BOUNDS, DEFAULT_SETTINGS.blitzTurnMs),
+    blitzPanic: boolOr(merged.blitzPanic, DEFAULT_SETTINGS.blitzPanic),
+    blitzLastBreath: boolOr(merged.blitzLastBreath, DEFAULT_SETTINGS.blitzLastBreath),
+    commitPlay: boolOr(merged.commitPlay, DEFAULT_SETTINGS.commitPlay),
+  };
+}
+
+/** The local win/loss tally, keyed by personality. Unknown keys and malformed counts are dropped
+ * or defaulted: `recordMatchResult` indexes this object, so a stored `null` must not survive. */
+function sanitizeHeadToHead(value: unknown): Progress['headToHead'] {
+  const stored = asObject(value);
+  const out: Progress['headToHead'] = {};
+  for (const personality of PERSONALITIES) {
+    const record = stored[personality];
+    if (!record || typeof record !== 'object' || Array.isArray(record)) continue;
+    const r = record as Record<string, unknown>;
+    out[personality] = { wins: countOr(r.wins, 0), losses: countOr(r.losses, 0) };
+  }
+  return out;
+}
+
+/** Corrupt counters fall back field by field; the object itself is never merged unsanitized. */
+function sanitizeProgress(partial: unknown): Progress {
+  const p = asObject(partial);
+  return {
+    lastSeed: typeof p.lastSeed === 'number' && Number.isFinite(p.lastSeed) ? p.lastSeed : DEFAULT_PROGRESS.lastSeed,
+    tutorialCompleted: boolOr(p.tutorialCompleted, DEFAULT_PROGRESS.tutorialCompleted),
+    gamesStarted: countOr(p.gamesStarted, DEFAULT_PROGRESS.gamesStarted),
+    headToHead: sanitizeHeadToHead(p.headToHead),
   };
 }
 
@@ -158,7 +206,7 @@ export function parseSave(raw: string | null): Save {
         return {
           version: 1,
           settings: sanitizeSettings(parsed.settings),
-          progress: { ...DEFAULT_PROGRESS, ...(parsed.progress ?? {}) },
+          progress: sanitizeProgress(parsed.progress),
           cosmetics: sanitizeCosmetics(parsed.cosmetics),
         };
       }
@@ -239,16 +287,17 @@ export function loadSave(storage: StorageLike = defaultStorage(), prefs: Platfor
   const old = safeGet(storage, OLD_SETTINGS_KEY);
   if (old === null) return freshSave();
 
-  let oldSettings: Partial<Settings> = {};
+  let oldSettings: unknown = {};
   try {
-    oldSettings = JSON.parse(old) as Partial<Settings>;
+    oldSettings = JSON.parse(old);
   } catch {
     // corrupt old data — migrate to defaults anyway
   }
   // A migrated save already carries the player's own settings — only the keys it never had
-  // fall back, and those fall back to the platform's answer like a first run would.
+  // fall back, and those fall back to the platform's answer like a first run would. The merge
+  // then goes through the same validation as any other stored block.
   const fresh = freshSave();
-  const migrated: Save = { ...fresh, settings: { ...fresh.settings, ...oldSettings } };
+  const migrated: Save = { ...fresh, settings: sanitizeSettings({ ...fresh.settings, ...asObject(oldSettings) }) };
   try {
     storage.setItem(SAVE_KEY, JSON.stringify(migrated));
     storage.removeItem(OLD_SETTINGS_KEY);

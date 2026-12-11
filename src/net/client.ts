@@ -6,7 +6,7 @@
 import { playlog } from '../core/playlog';
 import { onConnectivityChange } from '../core/pwa';
 import { resolveWsUrl } from '../config';
-import { PROTOCOL_VERSION } from './protocol';
+import { MAX_NAME_LENGTH, PROTOCOL_VERSION, parseServerMessage } from './protocol';
 import type {
   ClientMessage, QueueTarget, ReactionId, RoomSettings, RoomStateMsg, RoomVisibility, ServerMessage,
   SubmitTurnMeld,
@@ -34,13 +34,8 @@ const TOKEN_SEP = '\u0000';
 /** localStorage (not sessionStorage): a display name is meant to survive the tab, the reconnect
  * token deliberately is not. */
 const NAME_KEY = 'mexe.online.name';
-/** Long enough for a real nickname, short enough to fit a seat row — and the server trims to 64
- * regardless, so this is presentation, not a trust boundary. */
-export const MAX_NAME_LENGTH = 12;
-/** Fewest visible characters a display name may have. One character is an initial, not a name,
- * and the seat badge already shows that initial — so a one-character name adds nothing and reads
- * as a mistake to the rest of the room. */
-export const MIN_NAME_LENGTH = 2;
+// Shared with the server so input and sanitizer cannot drift; see src/net/protocol.ts.
+export { MAX_NAME_LENGTH, MIN_NAME_LENGTH } from './protocol';
 const PING_INTERVAL_MS = 20_000;
 const TRACE_CAP = 80;
 const STATUS_TRACE_CAP = 40;
@@ -317,12 +312,10 @@ export class NetClient {
     };
     ws.onmessage = (ev) => {
       if (this.ws !== ws) return;
-      let msg: ServerMessage;
-      try {
-        msg = JSON.parse(String(ev.data)) as ServerMessage;
-      } catch {
-        return; // malformed frame from the server — ignore, never throw
-      }
+      // Every inbound frame crosses the wire boundary here: anything that is not a well-formed
+      // protocol message is dropped before it can reach token storage or a typed listener.
+      const msg = parseServerMessage(String(ev.data));
+      if (msg === null) return;
       this.pushTrace('in', msg.type);
       if (msg.type === 'room_joined') writeToken(msg.token);
       // A queue entry is a session like a seat is, and it is keyed by the same token — storing it

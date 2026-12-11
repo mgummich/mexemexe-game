@@ -92,7 +92,10 @@ function sanitizeCode(raw: string): string {
 /** A display name is shown to strangers, so it stays letters/digits/spaces — no markup, no
  * lookalike control characters, nothing that could impersonate the game's own UI text. */
 function sanitizeName(raw: string): string {
-  return raw.replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').slice(0, MAX_NAME_LENGTH);
+  // Code points, not UTF-16 units, so an astral letter is never cut into a lone surrogate.
+  return Array.from(raw.replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' '))
+    .slice(0, MAX_NAME_LENGTH)
+    .join('');
 }
 
 /**

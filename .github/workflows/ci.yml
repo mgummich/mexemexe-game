@@ -141,6 +141,9 @@ jobs:
           whoami_in_container=$(docker exec mexe-server whoami)
           echo "container user: $whoami_in_container"
           test "$whoami_in_container" = "node"
+      - name: It must carry no transpiler (TM-17)
+        run: |
+          docker exec mexe-server sh -c 'test ! -e node_modules/tsx && test ! -e node_modules/esbuild'
       - name: Stop it
         if: always()
         run: docker rm -f mexe-server || true

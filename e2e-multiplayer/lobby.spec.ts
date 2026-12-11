@@ -127,6 +127,11 @@ async function waitForSeats(pages: Page[], seats: number[]): Promise<void> {
 
 /** Every client must agree on membership, seat ownership, names, host and room code. */
 async function assertParity(pages: Page[], code: string): Promise<void> {
+  // Presence arrives as a broadcast, not a snapshot: when a seat's socket is replaced or dropped,
+  // the other clients can render `offline` for the ~800ms before its reconnected `room_state`
+  // lands (LB-15 measures exactly that transient). Agreement is the assertion, so let the pages
+  // converge first; a real divergence still fails below, only later.
+  await waitForPresenceParity(pages);
   const views = await Promise.all(
     pages.map(async (p) => ({
       code: await p.evaluate(() => window.__MEXE__.online!.code()),
@@ -140,6 +145,23 @@ async function assertParity(pages: Page[], code: string): Promise<void> {
     expect(new Set(v.seats.map((s) => s.seat)).size).toBe(v.seats.length);
     expect(JSON.stringify(v.seats)).toBe(JSON.stringify(views[0]!.seats));
     expect(v.host).toBe(views[0]!.host);
+  }
+}
+
+/** The seat statuses every page currently draws, as one string per page. */
+const presence = (pages: Page[]): Promise<string[]> => Promise.all(pages.map((p) => p.evaluate(() =>
+  (window.__MEXE__.online?.lobbySeats?.() ?? [])
+    .filter((r) => r.status !== 'empty')
+    .map((r) => `${r.seat}:${r.status}`)
+    .join(','))));
+
+async function waitForPresenceParity(pages: Page[], timeoutMs = 5_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const each = await presence(pages);
+    if (each.every((s) => s === each[0])) return;
+    if (Date.now() > deadline) return; // assertParity owns reporting the disagreement
+    await new Promise((resolve) => setTimeout(resolve, 100));
   }
 }
 

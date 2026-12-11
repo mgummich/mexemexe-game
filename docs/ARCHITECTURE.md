@@ -549,8 +549,8 @@ recovers from the server (see [MULTIPLAYER.md](MULTIPLAYER.md) §7).
 
 | Domain | Key | Store | Owner | Versioned | Validation | Lifetime |
 |---|---|---|---|---|---|---|
-| settings + progress + cosmetics | `mexe-save` | `localStorage` | `src/core/persistence.ts` (`settings` singleton reads/writes it) | `version: 1` envelope | `parseSave` — wrong version or corrupt JSON → defaults; unknown enum/cosmetic id → per-field default | until cleared (`settings.resetData()`) |
-| pre-v1 settings | `mexe-settings` | `localStorage` | same | unversioned | migrated into `mexe-save` on first read, then removed | gone after one load |
+| settings + progress + cosmetics | `mexe-save` | `localStorage` | `src/core/persistence.ts` (`settings` singleton reads/writes it) | `version: 1` envelope | `parseSave` — wrong version or corrupt JSON → defaults; every field of settings, progress and cosmetics sanitized per field (counts fall back, volumes clamp, unknown enum/cosmetic id or personality key is defaulted/dropped) | until cleared (`settings.resetData()`) |
+| pre-v1 settings | `mexe-settings` | `localStorage` | same | unversioned | migrated through `sanitizeSettings` into `mexe-save` on first read, then removed | gone after one load |
 | display name | `mexe.online.name` | `localStorage` | `src/net/client.ts` | no | trimmed to `MAX_NAME_LENGTH`; the server sanitizes it again | until cleared |
 | recent rooms | `mexe.online.recent` | `localStorage` | `src/net/client.ts` | no | shape-checked per entry, code re-normalized, entries older than 6h dropped | 6h TTL, max 5 |
 | reconnect token | `mexe.online.token` | **`sessionStorage`** | `src/net/client.ts` | no | paired with the endpoint that issued it; a token stored for another endpoint is never sent | tab session |

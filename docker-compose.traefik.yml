@@ -65,11 +65,14 @@ services:
       - traefik.http.routers.mexe.tls.certresolver=le
       - traefik.http.routers.mexe.tls.domains[0].main=${MEXE_DOMAIN:?set MEXE_DOMAIN}
       - traefik.http.routers.mexe.tls.domains[0].sans=*.${MEXE_DOMAIN}
-      - traefik.http.routers.mexe.middlewares=mexe-noindex
+      - traefik.http.routers.mexe.middlewares=mexe-noindex,mexe-ratelimit
       # The only thing keeping the test private is that nobody links to the host. Tell crawlers
       # so an accidental link never turns into a search result.
       - traefik.http.middlewares.mexe-noindex.headers.customresponseheaders.X-Robots-Tag=noindex, nofollow
-      - traefik.http.services.mexe.loadbalancer.server.port=80
+      # Per-client rate limit at the edge (docs/THREAT_MODEL.md TM-18).
+      - traefik.http.middlewares.mexe-ratelimit.ratelimit.average=100
+      - traefik.http.middlewares.mexe-ratelimit.ratelimit.burst=300
+      - traefik.http.services.mexe.loadbalancer.server.port=8080
     depends_on:
       # Startup order only: the web container is static and local play never needs the
       # server, but online alpha testers should not reach a page whose server is not up yet.
@@ -97,6 +100,8 @@ services:
       MEXE_ALLOWED_ORIGINS: ${MEXE_ALLOWED_ORIGINS:?set MEXE_ALLOWED_ORIGINS to your site origin(s), or * to accept any}
       # Rooms one client address may create per minute.
       MEXE_MAX_ROOM_CREATES_PER_IP: ${MEXE_MAX_ROOM_CREATES_PER_IP:-}
+      # Client addresses refused at the door, comma-separated (empty admits everyone).
+      MEXE_BANNED_IPS: ${MEXE_BANNED_IPS:-}
       # Reverse proxies in front of this server. Traefik terminates and appends the client address to X-Forwarded-For.
       MEXE_TRUSTED_PROXY_HOPS: ${MEXE_TRUSTED_PROXY_HOPS:-1}
     labels:
@@ -108,6 +113,10 @@ services:
       - traefik.http.routers.mexe-ws.tls.certresolver=le
       - traefik.http.routers.mexe-ws.tls.domains[0].main=${MEXE_DOMAIN}
       - traefik.http.routers.mexe-ws.tls.domains[0].sans=*.${MEXE_DOMAIN}
+      # Handshakes only; WebSocket messages stay bounded by the server's flood guard.
+      - traefik.http.routers.mexe-ws.middlewares=mexe-ratelimit-ws
+      - traefik.http.middlewares.mexe-ratelimit-ws.ratelimit.average=20
+      - traefik.http.middlewares.mexe-ratelimit-ws.ratelimit.burst=40
       - traefik.http.services.mexe-ws.loadbalancer.server.port=8787
     restart: unless-stopped
     healthcheck:

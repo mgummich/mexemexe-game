@@ -30,7 +30,7 @@ local cleanups do not get rows.
 | D17 | Retries are per-suite, justified, and mirrored by nightly no-retry twins. | [TESTING.md](TESTING.md) §Flake policy | Global retries: they convert a race into a green check |
 | D18 | Documentation drift is tested for its mechanical classes only. | [TESTING.md](TESTING.md) · `tests/docs-drift.test.ts` | Semantic prose checking: a check that cries wolf gets ignored, and then so does the real drift |
 | D19 | CI shrinks for a documentation-only or server-only change, and runs everything otherwise. | [TESTING.md](TESTING.md) §Which gate runs when | Per-area routing for client changes: any shared module can move rendering, so the savings would be bought with coverage |
-| D20 | The server image runs TypeScript directly (`tsx`), unprivileged. | [DEVELOPMENT.md](DEVELOPMENT.md#dependencies-and-bundle-cost) · [THREAT_MODEL.md](THREAT_MODEL.md) TM-17 | Compiling to JS in the image: it is the better answer if the revisit conditions there are ever met; today it buys a build step and loses "deployed code is reviewed code" |
+| D20 | The server ships as one esbuild bundle and runs unprivileged; the runtime image carries no npm, `tsx` or `esbuild`. | [DEVELOPMENT.md](DEVELOPMENT.md#dependencies-and-bundle-cost) · [THREAT_MODEL.md](THREAT_MODEL.md) TM-16/TM-17 | Running TypeScript directly (`tsx`) in the image: the deployed code matches the source exactly, but the image carries a transpiler and its platform binary into every deployment. The bundle keeps the runtime surface to one reviewed file plus `ws`, and the build is one deterministic command |
 
 ## Keeping this true
 

@@ -4,6 +4,29 @@ All notable changes to MEXEMEXE!. Entries below are historical and are kept as
 written: some name phase audits and status files that have since been deleted,
 and those remain readable in git history.
 
+## Unreleased — Stored data and wire hardening
+
+### Fixed
+
+- **A tampered save could keep its garbage.** `parseSave` merged `progress` — and the legacy
+  `mexe-settings` block during migration — without the per-field sanitizing settings already got,
+  so `gamesStarted: "oops"` or `headToHead: null` survived into counters and `recordMatchResult`
+  could throw. Both now go through the same sanitizer: counts fall back, unknown personality keys
+  are dropped, volumes clamp to 0–100, and a block that is not an object contributes nothing.
+- **The client trusted every frame it could parse.** `NetClient` cast `JSON.parse` straight to
+  `ServerMessage`, so a valid JSON `null` threw at `msg.type` and a wrong-shaped `room_joined`
+  could write a non-string into the reconnect token. `parseServerMessage` now checks version,
+  type and each message's fields and bounds at the wire boundary, and the transport drops
+  anything that is not a protocol frame.
+- **Moderate advisory in a development dependency.** `minimatch` 10.2.6 (via Stryker) was
+  affected by GHSA-g3hv-75wg-m249; an override pins Stryker's copy to 11.0.9. `npm audit` is
+  clean, and production dependencies were unaffected.
+
+### Changed
+
+- **`vite.config.ts` uses `import.meta.dirname`.** `__dirname` is unsupported by Vite's planned
+  native config loader; the build-time version stamping behaves the same.
+
 ## 1.12.0 — 2026-10-28
 
 ### Speed Modes

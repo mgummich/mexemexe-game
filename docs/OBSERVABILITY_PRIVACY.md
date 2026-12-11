@@ -108,7 +108,7 @@ series per player *is* a tracking system however it is labelled.
 | `mexemexe_heap_used_bytes` | gauge | V8 heap in use |
 | `mexemexe_resident_bytes` | gauge | Process RSS |
 | `mexemexe_connections_total` | counter | Connections accepted |
-| `mexemexe_connections_rejected_total` | counter | Refused by an admission cap — label `reason="global_cap"\|"ip_cap"\|"origin"` |
+| `mexemexe_connections_rejected_total` | counter | Refused by an admission cap — label `reason="global_cap"\|"ip_cap"\|"origin"\|"banned"` |
 | `mexemexe_disconnects_total` | counter | Connections closed |
 | `mexemexe_reconnects_total` | counter | Successful seat reconnects |
 | `mexemexe_rooms_created_total` | counter | Rooms created |

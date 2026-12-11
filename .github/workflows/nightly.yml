@@ -95,7 +95,7 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
-      - name: Runtime dependencies (phaser, tsx, ws)
+      - name: Runtime dependencies (phaser, ws)
         run: npm audit --omit=dev --audit-level=moderate
       - name: Dev tooling
         run: npm audit --audit-level=high

@@ -7,7 +7,7 @@ services:
         # Leave empty for localhost; set to wss://your.host/... behind HTTPS.
         VITE_WS_URL: ${VITE_WS_URL:-}
     ports:
-      - "8080:80"
+      - "8080:8080"
     depends_on:
       # Startup order only: the web container is static and local play never needs the
       # server, but online alpha testers should not reach a page whose server is not up yet.
@@ -42,6 +42,8 @@ services:
       MEXE_ALLOWED_ORIGINS: ${MEXE_ALLOWED_ORIGINS:?set MEXE_ALLOWED_ORIGINS to your site origin(s), or * to accept any}
       # Rooms one client address may create per minute.
       MEXE_MAX_ROOM_CREATES_PER_IP: ${MEXE_MAX_ROOM_CREATES_PER_IP:-}
+      # Client addresses refused at the door, comma-separated (empty admits everyone).
+      MEXE_BANNED_IPS: ${MEXE_BANNED_IPS:-}
       # Reverse proxies in front of this server. This file publishes 8787 directly, so the peer address already is the client.
       MEXE_TRUSTED_PROXY_HOPS: ${MEXE_TRUSTED_PROXY_HOPS:-0}
     ports:

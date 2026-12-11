@@ -7,6 +7,21 @@
  * of bad network" is observable without a browser.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EMPTY_PARTY, PROTOCOL_VERSION, TIMER_PRESETS } from '../../src/net/protocol';
+
+/** A protocol-valid `room_joined` frame: anything less is now refused at the client boundary. */
+const JOINED = {
+  v: PROTOCOL_VERSION,
+  type: 'room_joined',
+  code: 'ABCDE',
+  seat: 0,
+  token: 'TOKEN1',
+  players: [],
+  settings: TIMER_PRESETS.off,
+  hostSeat: 0,
+  party: EMPTY_PARTY,
+  visibility: 'private',
+};
 
 /** Every socket NetClient has opened this test, oldest first. */
 let opened: FakeSocket[] = [];
@@ -60,7 +75,9 @@ function fireConnectivity(type: 'online' | 'offline'): void {
   for (const fn of connectivityListeners.get(type) ?? []) fn();
 }
 
-function installGlobals(): void {
+const TOKEN_KEY = 'mexe.online.token';
+
+function installGlobals(): Map<string, string> {
   const store = new Map<string, string>();
   const g = globalThis as Record<string, unknown>;
   g.WebSocket = FakeSocket;
@@ -82,6 +99,7 @@ function installGlobals(): void {
     },
     removeEventListener: (type: string, fn: Listener) => void connectivityListeners.get(type)?.delete(fn),
   };
+  return store;
 }
 
 /** NetClient reads its globals at call time, so they must exist before the module is imported
@@ -95,7 +113,7 @@ function droppedClient() {
   client.connect();
   const first = opened[0]!;
   first.accept();
-  first.deliver({ v: 4, type: 'room_joined', code: 'ABCDE', seat: 0, token: 'TOKEN1', players: [], settings: {}, hostSeat: 0 });
+  first.deliver(JOINED);
   first.fail();
   return client;
 }
@@ -282,13 +300,34 @@ describe('OR-19/OR-22/OR-23 resume and orientation', () => {
   });
 });
 
+describe('the client wire boundary', () => {
+  it('neither throws nor stores a token for a frame that is not protocol-shaped', () => {
+    const storage = installGlobals();
+    const client = new NetClient();
+    client.connect();
+    const socket = opened[0]!;
+    socket.accept();
+    const seen: unknown[] = [];
+    client.on('room_joined', (msg) => seen.push(msg));
+
+    // Valid JSON, not a protocol object — this used to throw at `msg.type`.
+    expect(() => socket.onmessage?.({ data: 'null' })).not.toThrow();
+    socket.onmessage?.({ data: '[]' });
+    // A room_joined whose token is not a string: the socket stays alive, nothing is stored.
+    socket.deliver({ ...JOINED, token: { evil: true } });
+
+    expect(seen).toEqual([]);
+    expect(storage.get(TOKEN_KEY)).toBeUndefined();
+  });
+});
+
 describe('a definitively dead session stops trying', () => {
   it('an invalid_token answer ends the loop instead of retrying back to the same error', () => {
     const client = new NetClient();
     client.connect();
     opened[0]!.accept();
-    opened[0]!.deliver({ v: 4, type: 'room_joined', code: 'ABCDE', seat: 0, token: 'TOKEN1', players: [], settings: {}, hostSeat: 0 });
-    opened[0]!.deliver({ v: 4, type: 'error', code: 'invalid_token', message: 'expired' });
+    opened[0]!.deliver(JOINED);
+    opened[0]!.deliver({ v: PROTOCOL_VERSION, type: 'error', code: 'invalid_token', message: 'expired' });
     opened[0]!.fail();
     runNextAttempt();
     expect(opened).toHaveLength(1);
@@ -299,8 +338,8 @@ describe('a definitively dead session stops trying', () => {
     const client = new NetClient();
     client.connect();
     opened[0]!.accept();
-    opened[0]!.deliver({ v: 4, type: 'room_joined', code: 'ABCDE', seat: 0, token: 'TOKEN1', players: [], settings: {}, hostSeat: 0 });
-    opened[0]!.deliver({ v: 4, type: 'error', code: 'room_closed', message: 'gone' });
+    opened[0]!.deliver(JOINED);
+    opened[0]!.deliver({ v: PROTOCOL_VERSION, type: 'error', code: 'room_closed', message: 'gone' });
     opened[0]!.fail();
     runNextAttempt();
     expect(opened).toHaveLength(1);
@@ -316,7 +355,7 @@ describe('RC-14 the reconnect token belongs to the endpoint that issued it', () 
     const client = new NetClient();
     client.connect();
     opened[0]!.accept();
-    opened[0]!.deliver({ v: 4, type: 'room_joined', code: 'ABCDE', seat: 0, token: 'TOKEN1', players: [], settings: {}, hostSeat: 0 });
+    opened[0]!.deliver(JOINED);
     opened[0]!.fail();
     runNextAttempt();
     opened[1]!.accept();
@@ -327,7 +366,7 @@ describe('RC-14 the reconnect token belongs to the endpoint that issued it', () 
     const client = new NetClient();
     client.connect();
     opened[0]!.accept();
-    opened[0]!.deliver({ v: 4, type: 'room_joined', code: 'ABCDE', seat: 0, token: 'TOKEN1', players: [], settings: {}, hostSeat: 0 });
+    opened[0]!.deliver(JOINED);
     opened[0]!.fail();
     // The player follows a crafted link on the real origin: same tab, same sessionStorage, but
     // the endpoint the client now resolves is the attacker's.
