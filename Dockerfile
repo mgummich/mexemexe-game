@@ -1,6 +1,6 @@
 # Shared install layer: full node_modules, including the dev tooling that builds
 # both images (vite/typescript for the bundle, esbuild for the server).
-FROM node:26.14.0-alpine3.24@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f AS deps
+FROM node:26.15.0-alpine3.24@sha256:5ad993aa6dbdfde1ee44f2e9d3cfba127e9985815965d4269b7ade77b54a8392 AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts && npm rebuild esbuild
@@ -21,7 +21,7 @@ RUN ./node_modules/.bin/esbuild server/index.ts \
 # and carries no build tooling. Drops to the built-in unprivileged `node` user
 # (docs/THREAT_MODEL.md TM-16): the server binds 8787 and writes nothing to
 # disk, so root buys it nothing.
-FROM node:26.14.0-alpine3.24@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f AS server
+FROM node:26.15.0-alpine3.24@sha256:5ad993aa6dbdfde1ee44f2e9d3cfba127e9985815965d4269b7ade77b54a8392 AS server
 WORKDIR /app
 # Read at startup for the build string in /health and the startup log.
 COPY package.json ./
