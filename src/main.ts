@@ -39,6 +39,12 @@ const game = new Phaser.Game({
   height: view().h * RENDER_SCALE,
   pixelArt: true,
   roundPixels: true,
+  render: {
+    // Phaser 4.3+ draws stroked/rounded rectangles and circles via SDF fragment shaders by
+    // default, which adds anti-aliased smoothing to pixel-art UI and regresses headless
+    // SwiftShader WebGL FPS by ~25–30% on crowded tables. Keep triangle shapes.
+    sdfShapes: false,
+  },
   backgroundColor: toHex(SURFACE.base),
   scale: {
     mode: Phaser.Scale.FIT,
