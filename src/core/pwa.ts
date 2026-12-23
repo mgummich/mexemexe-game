@@ -31,7 +31,10 @@ export function onConnectivityChange(
 
 // ---------- offline / update banners ----------
 // Same plate as the portrait hint / error toast in src/main.ts — one recipe, in src/ui/tokens.ts.
-function makeBanner(bottom: number, pointerEvents: 'none' | 'auto'): HTMLButtonElement {
+// Anchored to the top safe-area inset rather than `bottom:100px`: in portrait on a 390x844 phone,
+// `bottom:100px` landed squarely on top of the online lobby's PRONTO/COMEÇAR/VOLTAR stack and the
+// in-match hand strip.
+function makeBanner(top: number, pointerEvents: 'none' | 'auto'): HTMLButtonElement {
   // A real <button>, not a clickable <div>: this is the one DOM control the game ships, and as a
   // div it was unreachable by keyboard and announced as nothing. Native semantics also give it
   // Enter/Space activation and a focus ring for free.
@@ -40,7 +43,7 @@ function makeBanner(bottom: number, pointerEvents: 'none' | 'auto'): HTMLButtonE
   // e2e-pwa selects the banners by this; they are otherwise unmarked inline-styled elements.
   el.dataset.mexeBanner = 'update';
   el.style.cssText = plateCss({
-    anchor: `bottom:calc(${bottom}px + env(safe-area-inset-bottom))`,
+    anchor: `top:calc(${top}px + env(safe-area-inset-top))`,
     z: DOM_LAYER.banner,
     display: 'none',
     pointerEvents,
@@ -81,7 +84,7 @@ let updateRequested = false;
 function showUpdateBanner(reg: ServiceWorkerRegistration): void {
   if (updateBannerShown) return;
   updateBannerShown = true;
-  const el = makeBanner(100, 'auto');
+  const el = makeBanner(8, 'auto');
   el.textContent = `${t('update.available')} [${t('update.now')}]`;
   el.style.cursor = 'pointer';
   // It's a tap target, not a notice — clear the 44px floor (6px padding + 12px text is ~30px).

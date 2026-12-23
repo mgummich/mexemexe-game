@@ -3,7 +3,8 @@ import { backgroundKeyFor, cx, cy, panelW, vx, vy } from '../src/ui/menu-layout'
 import { LANDSCAPE_H, LANDSCAPE_W, pickProfile, setProfileForTest } from '../src/ui/viewport';
 
 const LANDSCAPE = pickProfile(1280, 720, false);
-const PORTRAIT = pickProfile(390, 844, true);
+const PORTRAIT = pickProfile(375, 667, true);
+const PORTRAIT_TALL = pickProfile(390, 844, true);
 
 afterEach(() => {
   // every other test file lays out against the landscape default — never leak the portrait
@@ -53,6 +54,13 @@ describe('menu-layout portrait (270x480)', () => {
   it('panelW clamps to the narrower world with a margin', () => {
     setProfileForTest(PORTRAIT);
     expect(panelW(280)).toBe(258);
+  });
+
+  it('rescales cy and vy cleanly onto a 19.5:9 tall portrait phone (270x582)', () => {
+    setProfileForTest(PORTRAIT_TALL);
+    expect(cx()).toBe(135);
+    expect(cy()).toBe(291);
+    expect(vy(270)).toBe(582);
   });
 });
 

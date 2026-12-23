@@ -43,8 +43,15 @@ import {
 import { computeMeldLayout, type MeldLayoutInput } from '../table/layout';
 import { computeSnapTargets, meldStatus, snapTargetFor, STATUS_COLOR, type SnapStatus, type SnapTarget } from '../table/snap';
 import { invalidMeldDetail, type InvalidDetail } from '../table/invalid-detail';
+import {
+  bestHandMeldContaining,
+  classifyHandGesture,
+  handOverflowCounts,
+  sortHandByMelds,
+  unambiguousTableTarget,
+} from '../table/hand-melds';
 import { resolveCardTapDestination } from '../table/tap-destination';
-import { ZOOM_FLOORS, zoomStepIn, zoomStepOut } from '../table/zoom';
+import { meldSplitIndices, pinchZoomStep, ZOOM_FLOORS, zoomStepIn, zoomStepOut } from '../table/zoom';
 import { buildTutorialState } from '../tutorial/fixture';
 import { TutorialDirector, type TutorialAction } from '../tutorial/director';
 import { FEEL, feelMs, moveWeight, WEIGHT_BAND, type FeelBand } from '../ui/feel';
@@ -74,7 +81,15 @@ const RECENT_TOUCH_MARK = 0xf0a030;
 /** A mask's fill is coverage, not colour: fully opaque white means "this area shows". Never rendered. */
 const MASK_FILL = 0xffffff;
 
-type SortMode = 'suit' | 'rank';
+type SortMode = 'suit' | 'rank' | 'melds';
+
+function nextSortMode(current: SortMode): SortMode {
+  return current === 'suit' ? 'rank' : current === 'rank' ? 'melds' : 'suit';
+}
+
+function sortGlyph(mode: SortMode): string {
+  return mode === 'suit' ? '⇅' : mode === 'rank' ? '123' : '★';
+}
 
 
 export interface GameSceneConfig {
@@ -397,7 +412,9 @@ export class GameScene extends Phaser.Scene {
   private guardTimer: Phaser.Time.TimerEvent | null = null;
   /** Kept so a refused FEITO can briefly point at Undo — see checkMyWork. */
   private undoBtn?: PixelButton;
+  private redoBtn?: PixelButton;
   private resetBtn?: PixelButton;
+  private sortBtn?: PixelButton;
   /** D6: the online turn-clock ticker's handle, so relayout() (buildStaticUi on every
    * viewport:changed) removes the previous one instead of leaking a second 250ms looper. */
   private onlineTimerEvent: Phaser.Time.TimerEvent | null = null;
@@ -406,7 +423,15 @@ export class GameScene extends Phaser.Scene {
    * seat before the first's 900ms timer clears it. */
   private activeEmotes = new Map<number, { objs: Phaser.GameObjects.GameObject[]; timer: Phaser.Time.TimerEvent }>();
   private hesitationHint: Phaser.GameObjects.Text | null = null;
+  private lastMoveBg: Phaser.GameObjects.Rectangle | null = null;
   private lastMoveText: Phaser.GameObjects.Text | null = null;
+  /** Geometry mask + container clipping overflowing hand cards cleanly to `r.handZone` so edge
+   * cards peek rather than popping out whole. Destroyed at the top of every renderAll(). */
+  private handMaskGfx: Phaser.GameObjects.Graphics | null = null;
+  private handContainer: Phaser.GameObjects.Container | null = null;
+  private currentHandOverflow = 0;
+  private currentHandPositions: number[] = [];
+  private pinchStartDist: number | null = null;
 
   private focusTargets: FocusTarget[] = [];
 
@@ -660,7 +685,20 @@ export class GameScene extends Phaser.Scene {
     // directly on the canvas and restore the card exactly like an out-of-bounds drop would.
     const cancelDragOnPointerCancel = () => this.cancelActiveDrag();
     this.game.canvas.addEventListener('pointercancel', cancelDragOnPointerCancel);
+    if (this.input.manager.pointersTotal < 3) this.input.addPointer(1);
+    const onScenePointerMove = () => this.handleTablePinch();
+    const onScenePointerUp = () => {
+      if (!this.input.pointer1.isDown || !this.input.pointer2.isDown) this.pinchStartDist = null;
+    };
+    this.input.on('pointermove', onScenePointerMove);
+    this.input.on('pointerup', onScenePointerUp);
     this.events.once('shutdown', () => {
+      this.input.off('pointermove', onScenePointerMove);
+      this.input.off('pointerup', onScenePointerUp);
+      this.handMaskGfx?.destroy();
+      this.handMaskGfx = null;
+      this.handContainer?.destroy();
+      this.handContainer = null;
       this.ui.sceneGone = true;
       // The match stops accepting actions and drops its listeners here, so a yielding AI search
       // or a late timer cannot act on a scene that is gone (ARCH-007, ARCH-018).
@@ -1260,6 +1298,33 @@ export class GameScene extends Phaser.Scene {
     this.tablePan = 0;
     this.tableContentH = 0;
     this.focusedMeldId = null;
+    this.pinchStartDist = null;
+  }
+
+  private handleTablePinch(): void {
+    if (this.config.tutorial || this.ui.mexeEditorOpen || this.focusedMeldId !== null) return;
+    const p1 = this.input.pointer1;
+    const p2 = this.input.pointer2;
+    if (!p1?.isDown || !p2?.isDown) {
+      this.pinchStartDist = null;
+      return;
+    }
+    const midX = (p1.worldX + p2.worldX) / 2;
+    const midY = (p1.worldY + p2.worldY) / 2;
+    if (!this.inTableArea(midX, midY)) return;
+    this.cancelActiveDrag();
+    const dist = Math.hypot(p1.worldX - p2.worldX, p1.worldY - p2.worldY);
+    if (this.pinchStartDist === null) {
+      this.pinchStartDist = dist;
+      return;
+    }
+    const step = pinchZoomStep(this.pinchStartDist, dist, this.zoomLevel);
+    if (!step.consumed) return;
+    this.pinchStartDist = dist;
+    this.zoomLevel = step.level;
+    haptic('tick');
+    playlog.record('zoom', { level: step.level });
+    this.renderAll();
   }
 
   private onZoomIn(): void {
@@ -1472,18 +1537,28 @@ export class GameScene extends Phaser.Scene {
     // 'off' hides only AI narration — a hot-seat or online opponent's move still gets its line,
     // because there the text is the only record of what the other person did.
     if (this.ui.lastAiReason !== null && explain === 'off') {
-      this.lastMoveText?.setText('');
+      this.setLastMoveLine('');
       return;
     }
     let text = t(lastMoveKey(played, moved), { name, n: Math.max(0, played), m: moved });
     if (this.ui.lastAiReason !== null && explain === 'detailed') text += ` ${t(`ai.why.${this.ui.lastAiReason}`)}`;
+    this.setLastMoveLine(text);
+  }
+
+  private setLastMoveLine(text: string): void {
     this.lastMoveText?.setText(text);
+    if (!this.lastMoveBg || !this.lastMoveText) return;
+    if (!text) {
+      this.lastMoveBg.setVisible(false);
+      return;
+    }
+    this.lastMoveBg.setSize(this.lastMoveText.width + 10, this.lastMoveText.height + 4).setVisible(true);
   }
 
   private clearLastMove(): void {
     if (this.ui.lastMoveIds.size === 0 && !this.lastMoveText?.text) return;
     this.ui.lastMoveIds = new Set();
-    this.lastMoveText?.setText('');
+    this.setLastMoveLine('');
   }
 
   /**
@@ -1654,6 +1729,7 @@ export class GameScene extends Phaser.Scene {
     const undoBtn = new PixelButton(this, this.r.undo.x, this.r.undo.y, '↶', () => this.onUndo(), { textureBase: 'btn-small', w: this.r.undo.w, h: this.r.undo.h, size: this.r.undo.size, color: ACTION.icon, tooltip: t('tooltip.undo') });
     this.undoBtn = undoBtn;
     const redoBtn = new PixelButton(this, this.r.redo.x, this.r.redo.y, '↷', () => this.onRedo(), { textureBase: 'btn-small', w: this.r.redo.w, h: this.r.redo.h, size: this.r.redo.size, color: ACTION.icon, tooltip: t('tooltip.redo') });
+    this.redoBtn = redoBtn;
     // N8: tooltip flips below the button — "above" (the default) sits right over DRAW/COMPRAR,
     // which reset's row is directly beneath in every layout.
     const resetBtn = new PixelButton(this, this.r.reset.x, this.r.reset.y, '⟲', () => this.onReset(), { textureBase: 'btn-small', w: this.r.reset.w, h: this.r.reset.h, size: this.r.reset.size, color: ACTION.discard, tooltip: t('tooltip.reset'), tooltipSide: 'below' });
@@ -1663,10 +1739,14 @@ export class GameScene extends Phaser.Scene {
     }
 
     // shifted off the corner: at (18,254) the table-frame art clipped this icon on both edges.
-    const sortBtn = new PixelButton(this, this.r.sort.x, this.r.sort.y, '⇅', () => {
-      this.sortMode = this.sortMode === 'suit' ? 'rank' : 'suit';
+    // Remains interactive off-turn too so players can cycle Suit -> Rank -> Melds while waiting.
+    const sortBtn = new PixelButton(this, this.r.sort.x, this.r.sort.y, sortGlyph(this.sortMode), () => {
+      this.sortMode = nextSortMode(this.sortMode);
+      sortBtn.setLabel(sortGlyph(this.sortMode));
+      haptic('tick');
       this.renderAll();
     }, { textureBase: 'btn-small', w: this.r.sort.w, h: this.r.sort.h, size: this.r.sort.size, color: ACTION.icon, tooltip: t('tooltip.sort') });
+    this.sortBtn = sortBtn;
 
     this.staticUi.push(panel, this.feitoBtn, this.comprarBtn, undoBtn, redoBtn, resetBtn, sortBtn);
 
@@ -1709,12 +1789,16 @@ export class GameScene extends Phaser.Scene {
     // AI's name always reads clearly regardless of what's behind it.
     this.bannerBg = this.add.rectangle(this.r.banner.x, this.r.banner.y, 10, 10, SURFACE.overlay, 0.78).setDepth(49);
     this.banner = label(this, this.r.banner.x, this.r.banner.y, '', 11, CHROME_GOLD_TEXT).setDepth(50);
-    // one-line readback of the opponent's last action, just above the table
+    // one-line readback of the opponent's last action, just above the table (with a pill backdrop
+    // so light table props like the folded napkin never wash the text out).
+    const prevMoveLine = this.lastMoveText?.text ?? '';
+    this.lastMoveBg = this.add.rectangle(this.r.lastMove.x, this.r.lastMove.y, 10, 10, SURFACE.overlay, 0.72).setDepth(49).setVisible(false);
     this.lastMoveText = this.add
       .text(this.r.lastMove.x, this.r.lastMove.y, '', { ...fontStyle(8, TEXT.muted), align: 'center', wordWrap: { width: this.r.lastMove.wrap } })
       .setOrigin(0.5)
       .setDepth(50);
-    this.staticUi.push(this.reasonBg, this.reasonText, this.bannerBg, this.banner, this.lastMoveText);
+    this.setLastMoveLine(prevMoveLine);
+    this.staticUi.push(this.reasonBg, this.reasonText, this.bannerBg, this.banner, this.lastMoveBg, this.lastMoveText);
 
     // The turn clock is not an online-only widget any more: a local Blitz match runs the same
     // readout off its own deadline. Built before the online block so both paths share one ticker.
@@ -1729,10 +1813,10 @@ export class GameScene extends Phaser.Scene {
         .setVisible(false);
       this.staticUi.push(this.onlineTimerText);
       // The clock face is the Panic Button offline: one more button on a HUD this tight buys a
-      // collision, and the thing a panicking player is already looking at is the clock. The hit
-      // area is a coarse-pointer target (34px) rather than the glyphs' own box.
+      // collision, and the thing a panicking player is already looking at is the clock. Sized to
+      // the coarse-pointer target (44x34) so it stays clear of portrait's top-right gear button.
       this.onlineTimerText
-        .setInteractive(new Phaser.Geom.Rectangle(-10, -17, 80, 34), Phaser.Geom.Rectangle.Contains)
+        .setInteractive(new Phaser.Geom.Rectangle(-6, -17, 44, 34), Phaser.Geom.Rectangle.Contains)
         .on('pointerdown', () => this.onPanic());
       // 250 ms, not a per-frame update: the readout has one-second resolution, and a timer event
       // stops with the scene instead of outliving it the way a bare setInterval would.
@@ -2857,6 +2941,12 @@ export class GameScene extends Phaser.Scene {
     this.cardSprites = [];
     for (const h of this.hud) h.destroy();
     this.hud = [];
+    this.handMaskGfx?.destroy();
+    this.handMaskGfx = null;
+    this.handContainer?.destroy();
+    this.handContainer = null;
+    this.currentHandOverflow = 0;
+    this.currentHandPositions = [];
     this.meldZones = [];
     this.hideMeldReasonTooltip();
 
@@ -2940,8 +3030,17 @@ export class GameScene extends Phaser.Scene {
     const deckTxt = this.add.text(this.r.deckText.x, this.r.deckText.y, String(state.drawPile.length), fontStyle(intensity.deckLow ? 10 : 9, intensity.deckLow ? TEXT.warning : TEXT.primary));
     this.hud.push(deckImg, deckTxt);
     if (intensity.deckCritical) {
-      // Names the ending that is now in play, at the pile it will come from.
-      this.hud.push(this.add.text(this.r.deckText.x, this.r.deckText.y + 12, t('game.deckEnding'), fontStyle(6, TEXT.warning)).setOrigin(0, 0));
+      // Names the ending that is now in play, parked cleanly below the top bar (right-aligned in
+      // portrait to clear onlineDot/onlineTimer on the left, left-aligned in landscape where
+      // onlineDot lives at the bottom edge) so it never collides with Opponent 0's card count.
+      const endX = this.r.portrait ? this.r.w - 6 : 6;
+      const endY = this.r.barH + 4;
+      const originX = this.r.portrait ? 1 : 0;
+      const endTxt = this.add.text(endX, endY, t('game.deckEnding'), fontStyle(7, TEXT.warning)).setOrigin(originX, 0).setDepth(50);
+      const padX = 4;
+      const bgX = this.r.portrait ? endX - endTxt.width / 2 : endX + endTxt.width / 2;
+      const endBg = this.add.rectangle(bgX, endY + endTxt.height / 2, endTxt.width + padX * 2, endTxt.height + 2, SURFACE.overlay, 0.78).setDepth(49);
+      this.hud.push(endBg, endTxt);
     }
 
     // banner
@@ -3043,6 +3142,11 @@ export class GameScene extends Phaser.Scene {
     // Task 4 (Wave C carry-over): the portrait editor toggle looked live to an inactive online
     // player and silently no-op'd on tap. Drive it from the same gate comprarBtn already uses.
     this.mexeToggleBtn?.setEnabled(interactive);
+    const hasEdits = (this.editor?.historyLength() ?? 1) > 1;
+    this.undoBtn?.setEnabled(interactive).setAlpha(interactive ? (hasEdits ? 1 : 0.65) : 0.45);
+    this.redoBtn?.setEnabled(interactive).setAlpha(interactive ? 0.85 : 0.45);
+    this.resetBtn?.setEnabled(interactive).setAlpha(interactive ? (hasEdits ? 1 : 0.65) : 0.45);
+    this.sortBtn?.setLabel(sortGlyph(this.sortMode));
     if (!this.config.tutorial) {
       this.zoomInBtn.setEnabled(!editorMode && this.zoomLevel < ZOOM_FLOORS.length - 1);
       this.zoomOutBtn.setEnabled(!editorMode && this.zoomLevel > 0);
@@ -3073,10 +3177,9 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    // Meld focus view (Task 2): landscape only — in portrait the Wave C editor's workspace
-    // already shows one meld large plus its reasons, so this would be a second, redundant way to
-    // do the same thing there. Landscape has no such view, hence adding it here.
-    if (!this.r.portrait && !editorMode) this.renderMeldFocus(melds, invalidReasons, state.config, analysis?.invalidMelds ?? []);
+    // Meld focus view: works in both landscape and portrait (skipping only when the full-screen
+    // Mexe editor is already open), with 1-tap split handles when editing a 4+ card meld.
+    if (!editorMode) this.renderMeldFocus(melds, invalidReasons, state.config, analysis?.invalidMelds ?? [], interactive);
 
     if (this.tutorialDirector) this.renderTutorialOverlay();
   }
@@ -3716,10 +3819,9 @@ export class GameScene extends Phaser.Scene {
         }
       }
 
-      // Meld focus view (Task 2, landscape only — see renderMeldFocus): a small read-only
-      // magnifier per meld, top-right corner of the zone (the ✗/✓ badge already owns top-left).
-      // Never gated on `interactive` — it only reads melds/invalidReasons, works on any turn.
-      if (!this.r.portrait) {
+      // Meld focus view: magnifier per meld in both landscape and portrait (skipped only on tiny
+      // <26-wide 1-card orphan draft fragments so crowded 60-meld stress tables stay clean & fast).
+      if (!this.r.portrait || zoneRect.width >= 26) {
         const focusIcon = applyMask(
           label(this, zoneRect.x + zoneRect.width - 3, zoneRect.y + 2, '🔍', 7, TEXT.muted)
             .setOrigin(1, 0)
@@ -3729,7 +3831,7 @@ export class GameScene extends Phaser.Scene {
         // The glyph itself is ~7 units — under any usable tap target. Grow the hit rect past the
         // art (same fix the invalid badge already carries), so a finger, or a click a pixel off
         // the corner, opens the focus view instead of selecting the card underneath.
-        const focusPad = 4;
+        const focusPad = this.r.touch || this.r.portrait ? 5 : 4;
         focusIcon
           .setInteractive(
             new Phaser.Geom.Rectangle(-focusPad, -focusPad, focusIcon.width + focusPad * 2, focusIcon.height + focusPad * 2),
@@ -3872,12 +3974,44 @@ export class GameScene extends Phaser.Scene {
    * Purely additive drawing over whatever renderAll() already built this pass — never touches the
    * editor/draft, so it can never disagree with (or mutate) the real board.
    */
+  /** Splits a meld at visual `splitIndex` in its display-sorted order `sortedCards`, preserving
+   * `DraftEditor.splitMeld` when the draft meld is already display-ordered and falling back to
+   * card-by-card moves if the player built the draft meld out of order. */
+  private splitDisplayedMeld(meld: Meld, sortedCards: readonly Card[], splitIndex: number): boolean {
+    if (!this.editor || splitIndex <= 0 || splitIndex >= sortedCards.length) return false;
+    const rightHalf = sortedCards.slice(splitIndex);
+    for (const c of rightHalf) {
+      if (!this.tutorialPermits({ type: 'moveTableCard', cardId: c.id })) {
+        this.tutorialReject();
+        return false;
+      }
+    }
+    const before = this.cardPositions();
+    const alreadySorted = meld.cards.length === sortedCards.length && meld.cards.every((c, i) => c.id === sortedCards[i]!.id);
+    if (alreadySorted) {
+      if (!this.editor.splitMeld(meld.id, splitIndex)) return false;
+    } else {
+      const first = rightHalf[0]!;
+      if (!this.editor.moveTableCard(first.id, null)) return false;
+      const newId = this.editor.getDraft().melds.find((m) => m.id !== meld.id && m.cards.some((c) => c.id === first.id))?.id ?? null;
+      for (const rest of rightHalf.slice(1)) this.editor.moveTableCard(rest.id, newId);
+    }
+    playSfx(this, 'sfx-snap', 0.45);
+    haptic('bump');
+    playlog.record('split', { meldId: meld.id, index: splitIndex });
+    this.focusedMeldId = null;
+    this.refreshDraft(before);
+    return true;
+  }
+
   private renderMeldFocus(
     melds: readonly Meld[],
     invalidReasons: Map<string, string[]>,
     config: RulesConfig,
     rawInvalid: DraftAnalysis['invalidMelds'] = [],
+    interactive = false,
   ): void {
+    void config;
     if (this.focusedMeldId === null) return;
     const meld = melds.find((m) => m.id === this.focusedMeldId);
     if (!meld) {
@@ -3892,21 +4026,24 @@ export class GameScene extends Phaser.Scene {
     const rawReason = rawInvalid.find((r) => r.meldId === meld.id)?.reason ?? null;
     const status: SnapStatus = isInvalid ? meldStatus(rawReason) : 'legal';
     const jokerLabels = jokerLabelsForMeld(meld, !isInvalid);
+    const splits = interactive && this.editor && !this.config.tutorial ? meldSplitIndices(cards) : [];
 
-    const cw = CARD_W * 1.6;
-    const ch = CARD_H * 1.6;
-    const maxSpread = this.r.w - 60;
-    const gap = Math.min(cw + 6, cards.length > 1 ? maxSpread / (cards.length - 1) : cw);
+    const scale = this.r.portrait ? 1.35 : 1.6;
+    const cw = CARD_W * scale;
+    const ch = CARD_H * scale;
+    const maxSpread = this.r.w - (this.r.portrait ? 48 : 60);
+    const gap = Math.min(cw + (splits.length > 0 ? 10 : 6), cards.length > 1 ? maxSpread / (cards.length - 1) : cw);
     const cardsW = cards.length > 0 ? (cards.length - 1) * gap + cw : cw;
     const reasons = invalidReasons.get(meld.id);
     const reasonText = reasons?.join('\n') ?? '';
     const statusText = isInvalid ? reasonText : t('snap.legal');
     const statusColor = STATUS_COLOR[status].text;
 
-    const panelW = Math.min(this.r.w - 20, Math.max(140, cardsW + 24));
+    const panelW = Math.min(this.r.w - 16, Math.max(140, cardsW + 24));
     const st = label(this, 0, 0, statusText, 8, statusColor);
     st.setWordWrapWidth(panelW - 16, true);
-    const panelH = 14 + ch + 10 + st.height + 10;
+    const splitHeaderH = splits.length > 0 ? 14 : 0;
+    const panelH = 14 + splitHeaderH + ch + 10 + st.height + 10;
     const cx = this.r.w / 2;
     const cy = this.r.h / 2;
 
@@ -3929,7 +4066,7 @@ export class GameScene extends Phaser.Scene {
     g.strokeRoundedRect(cx - panelW / 2, cy - panelH / 2, panelW, panelH, 4);
     objs.push(g);
 
-    const rowY = cy - panelH / 2 + 14 + ch / 2;
+    const rowY = cy - panelH / 2 + 14 + splitHeaderH + ch / 2;
     const startX = cx - cardsW / 2 + cw / 2;
     cards.forEach((card, i) => {
       const key = card.isJoker ? 'card-joker' : `card-${card.suit}-${card.rank}`;
@@ -3938,9 +4075,6 @@ export class GameScene extends Phaser.Scene {
       objs.push(img);
       const hint = jokerLabels.get(card.id);
       if (hint) objs.push(label(this, x, rowY + ch / 2 + 7, hint, 7, TEXT.accent).setDepth(702));
-      // C4: R5's "role not decided yet" hint existed in layoutMelds and the editor workspace but
-      // not here — the surface a player opens specifically to understand a meld. Same trigger
-      // (joker + incomplete status), same tooltip helper, ported rather than reinvented.
       else if (card.isJoker && status === 'incomplete') {
         img.setInteractive({ useHandCursor: false });
         const rect = new Phaser.Geom.Rectangle(x - cw / 2, rowY - ch / 2, cw, ch);
@@ -3955,6 +4089,25 @@ export class GameScene extends Phaser.Scene {
         }
       }
     });
+
+    // 1-tap split handles between cards of a 4+ card meld (green when both resulting halves are
+    // immediately valid runs, neutral tan when splitting into a draft fragment).
+    for (const sp of splits) {
+      const cutX = startX + (sp.index - 0.5) * gap;
+      const cutY = rowY - ch / 2 - 7;
+      objs.push(
+        new PixelButton(this, cutX, cutY, t('mobile.splitHere'), () => {
+          this.splitDisplayedMeld(meld, cards, sp.index);
+        }, {
+          textureBase: 'btn-small',
+          w: 16,
+          h: 13,
+          size: 8,
+          color: sp.clean ? ACTION.primary : ACTION.secondary,
+          tooltip: t('tooltip.splitMeld'),
+        }).setDepth(703),
+      );
+    }
 
     st.setPosition(cx, cy + panelH / 2 - 10 - st.height / 2).setDepth(702);
     objs.push(st);
@@ -3995,8 +4148,9 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  private sortedHand(hand: readonly Card[]): Card[] {
-    return [...hand].sort((a, b) => {
+  private sortedHandWithBreaks(hand: readonly Card[]): { cards: Card[]; groupBreaks: Set<number> } {
+    if (this.sortMode === 'melds') return sortHandByMelds(hand);
+    const cards = [...hand].sort((a, b) => {
       if (a.isJoker || b.isJoker) {
         if (a.isJoker && b.isJoker) return a.id.localeCompare(b.id);
         return a.isJoker ? 1 : -1;
@@ -4005,6 +4159,11 @@ export class GameScene extends Phaser.Scene {
         ? a.suit!.localeCompare(b.suit!) || a.rank! - b.rank!
         : a.rank! - b.rank! || a.suit!.localeCompare(b.suit!);
     });
+    return { cards, groupBreaks: new Set() };
+  }
+
+  private sortedHand(hand: readonly Card[]): Card[] {
+    return this.sortedHandWithBreaks(hand).cards;
   }
 
   /**
@@ -4014,76 +4173,133 @@ export class GameScene extends Phaser.Scene {
    * text and the disabled buttons say the same thing without relying on brightness.
    */
   private layoutHand(hand: readonly Card[], interactive: boolean, active: boolean): void {
-    const sorted = this.sortedHand(hand);
+    const { cards: sorted, groupBreaks } = this.sortedHandWithBreaks(hand);
     const maxSpan = this.r.handSpan;
-    // Spacing adapts down to a floor, not to nothing. Dividing the span by the card count alone
-    // meant a long hand squeezed every card into a sliver where the rank corner was unreadable;
-    // below MIN_HAND_GAP the cards keep a legible overlap and the row scrolls instead.
-    const fitted = sorted.length > 1 ? maxSpan / (sorted.length - 1) : CARD_W;
+    const extraBreakW = groupBreaks.size * 6;
+    const fitted = sorted.length > 1 ? Math.max(MIN_HAND_GAP, (maxSpan - extraBreakW) / (sorted.length - 1)) : CARD_W;
     const gap = Math.min(CARD_W + 2, Math.max(fitted, MIN_HAND_GAP));
-    const total = (sorted.length - 1) * gap;
+    const offsets: number[] = [];
+    let cursor = 0;
+    for (let i = 0; i < sorted.length; i++) {
+      offsets.push(cursor);
+      cursor += gap + (groupBreaks.has(i) ? 6 : 0);
+    }
+    const total = sorted.length > 1 ? offsets[offsets.length - 1]! : 0;
     const overflow = Math.max(0, total - maxSpan);
+    this.currentHandOverflow = overflow;
     if (overflow === 0) this.ui.handScroll = 0;
     this.ui.handScroll = Phaser.Math.Clamp(this.ui.handScroll, 0, overflow);
     const startX = this.r.handCenterX - Math.min(total, maxSpan) / 2 - this.ui.handScroll;
-    if (overflow > 0 && interactive) this.enableHandScroll(overflow);
-    // MOBILE-16: enableHandScroll's gesture needs a reachable strip pixel above/below the card
-    // row. Every card in an overflowing hand overlaps its neighbours horizontally by design (the
-    // "readable overlap" MOBILE-15 prefers over unreadable compression), so the strip is only
-    // ever reachable vertically — but the default touch-friendly hit pad (MOBILE-06, ~9.6 units)
-    // plus the card's own half-height (16) exceeds the hand zone's half-height (24), leaving no
-    // margin at all. Shrink the pad only here, only while overflowing: tap precision between
-    // already-overlapping cards is resolved by depth order, not by hit-area size, so this costs
-    // nothing real.
+    if (overflow > 0 && interactive) {
+      this.enableHandScroll(overflow);
+      const maskGfx = this.make.graphics(undefined, false);
+      maskGfx.fillStyle(MASK_FILL);
+      maskGfx.fillRect(this.r.handZone.x, this.r.handZone.y - 4, this.r.handZone.w, this.r.handZone.h + 8);
+      this.handMaskGfx = maskGfx;
+      const hc = this.add.container(0, 0).setDepth(10);
+      hc.enableFilters();
+      hc.filters?.internal.addMask(maskGfx, false, undefined, 'world');
+      this.handContainer = hc;
+    }
     const overflowVPad = overflow > 0 ? Math.max(0, (this.r.handZone.h - CARD_H) / 2 - 2) : undefined;
+    const xs: number[] = [];
     sorted.forEach((card, i) => {
-      const sprite = this.makeCardSprite(startX + i * gap, this.r.handY, card, interactive, 'hand', false, 1, true, overflowVPad);
+      const cx = startX + offsets[i]!;
+      xs.push(cx);
+      const sprite = this.makeCardSprite(cx, this.r.handY, card, interactive, 'hand', false, 1, true, overflowVPad);
       sprite.setDepth(10 + i);
       if (!active) {
         sprite.setAlpha(0.72);
         sprite.setDisplaySize(Number(sprite.getData('baseW')) * 0.94, Number(sprite.getData('baseH')) * 0.94);
       } else if (sorted.length === 1) {
-        // Down to one card, that card is the match. It is the only thing left to decide, so it
-        // stops being one of a row and becomes the focal object on the screen.
         sprite.setDisplaySize(Number(sprite.getData('baseW')) * 1.18, Number(sprite.getData('baseH')) * 1.18);
         sprite.setData({ ...(sprite.data?.getAll() ?? {}), lastCard: true });
       }
-      this.clipToHandStrip(sprite);
+      if (this.handContainer) this.handContainer.add(sprite);
+      this.clipToHandStrip(sprite, overflow > 0);
       this.cardSprites.push(sprite);
     });
+    this.currentHandPositions = xs;
+
+    // In 'melds' sort mode, underline each ready-to-play meld group in gold so the player spots
+    // complete plays at a glance.
+    if (this.sortMode === 'melds' && sorted.length >= 3) {
+      let groupStart = 0;
+      const ends = [...groupBreaks].sort((a, b) => a - b);
+      // If there are no breaks, check whether the whole hand itself is one meld group.
+      if (ends.length === 0 && bestHandMeldContaining(sorted, sorted[0]!.id)?.length === sorted.length) {
+        ends.push(sorted.length - 1);
+      }
+      for (const endIdx of ends) {
+        const x0 = xs[groupStart]! - CARD_W / 2 + 2;
+        const x1 = xs[endIdx]! + CARD_W / 2 - 2;
+        const bar = this.add.rectangle((x0 + x1) / 2, this.r.handY + CARD_H / 2 + 1, Math.max(8, x1 - x0), 2, CHROME_GOLD, 0.85).setDepth(25);
+        if (this.handContainer) this.handContainer.add(bar);
+        else this.hud.push(bar);
+        groupStart = endIdx + 1;
+      }
+    }
+
+    if (overflow > 0) this.renderHandOverflowBadges();
   }
 
-  /**
-   * Hides (and un-clicks) a hand card that has scrolled past the ends of the hand strip.
-   *
-   * An overflowing hand keeps MIN_HAND_GAP between cards and scrolls instead of compressing, so
-   * the row is wider than the strip by design — but nothing clipped it, and the tail simply kept
-   * drawing to the right of the strip. In landscape that is exactly where the action cluster
-   * lives, and a hand card (depth 10+) beats a button (depth 0) in the hit test: past roughly
-   * forty cards the spill sat on top of COMPRAR/FEITO and swallowed every click on them, which
-   * looked like the whole board had gone dead. Tapping the spilled card and placing it moved it
-   * off the button again — the workaround players found.
-   */
-  private clipToHandStrip(sprite: Phaser.GameObjects.Image): void {
+  private scrollHandBy(targetScroll: number): void {
+    const next = Phaser.Math.Clamp(targetScroll, 0, this.currentHandOverflow);
+    if (next === this.ui.handScroll) return;
+    const delta = next - this.ui.handScroll;
+    this.ui.handScroll = next;
+    const hasMask = this.handContainer !== null;
+    for (const sprite of this.cardSprites) {
+      if (sprite.getData('origin') !== 'hand') continue;
+      sprite.x -= delta;
+      sprite.setData('homeX', (sprite.getData('homeX') as number) - delta);
+      this.clipToHandStrip(sprite, hasMask);
+    }
+    this.currentHandPositions = this.currentHandPositions.map((x) => x - delta);
+  }
+
+  private renderHandOverflowBadges(): void {
+    const zone = this.r.handZone;
+    const { left, right } = handOverflowCounts(this.currentHandPositions, CARD_W / 2, zone.x, zone.w);
+    const pillY = this.r.handY - CARD_H / 2 - 5;
+    // Non-interactive visual pills: never call setInteractive() here, or a drag starting near the
+    // top corner of `handZone` (MOBILE-15/16 strip scroll) gets swallowed by the badge instead of
+    // reaching `enableHandScroll`'s strip underneath.
+    if (left > 0) {
+      const bg = this.add.rectangle(zone.x + 12, pillY, 22, 10, SURFACE.overlay, 0.85).setStrokeStyle(1, CHROME_GOLD, 0.5).setDepth(60);
+      const txt = label(this, zone.x + 12, pillY, `‹+${left}`, 6, TEXT.accent).setDepth(61);
+      this.hud.push(bg, txt);
+    }
+    if (right > 0) {
+      const bg = this.add.rectangle(zone.x + zone.w - 12, pillY, 22, 10, SURFACE.overlay, 0.85).setStrokeStyle(1, CHROME_GOLD, 0.5).setDepth(60);
+      const txt = label(this, zone.x + zone.w - 12, pillY, `+${right}›`, 6, TEXT.accent).setDepth(61);
+      this.hud.push(bg, txt);
+    }
+  }
+
+  private clipToHandStrip(sprite: Phaser.GameObjects.Image, masked = false): void {
     const zone = this.r.handZone;
     const half = sprite.displayWidth / 2;
+    if (masked) {
+      // Mask clips the pixels cleanly for partial-card edge peek; disable input only when the
+      // card's centre has scrolled past the strip so an off-strip card can never cover FEITO/COMPRAR.
+      const reachable = sprite.x >= zone.x + 2 && sprite.x <= zone.x + zone.w - 2;
+      const anyVisible = sprite.x + half >= zone.x && sprite.x - half <= zone.x + zone.w;
+      sprite.setVisible(anyVisible);
+      if (sprite.input) sprite.input.enabled = reachable;
+      return;
+    }
     const inside = sprite.x - half >= zone.x && sprite.x + half <= zone.x + zone.w;
     sprite.setVisible(inside);
     if (sprite.input) sprite.input.enabled = inside;
   }
 
-  /**
-   * Horizontal drag-scroll for a hand too long to fit, on a strip behind the cards.
-   *
-   * The gesture rule is the same one the Mexe editor's strip already uses, and it has to be: a
-   * card sits on top of this strip, so a press that lands on a card is a card drag and only a
-   * press that lands on the bare strip scrolls. A movement under the tap threshold stays a tap.
-   */
   private enableHandScroll(overflow: number): void {
+    void overflow;
     const zone = this.r.handZone;
     const strip = this.add
       .rectangle(zone.x + zone.w / 2, zone.y + zone.h / 2, zone.w, zone.h, SURFACE.scrim, 0.001)
-      .setDepth(1); // below the cards (depth 10+), so a card always wins the hit test
+      .setDepth(1);
     strip.setInteractive({ useHandCursor: false });
     let startX = 0;
     let scrollStart = 0;
@@ -4093,17 +4309,9 @@ export class GameScene extends Phaser.Scene {
     });
     strip.on('pointermove', (p: Phaser.Input.Pointer) => {
       if (!p.isDown) return;
-      const next = Phaser.Math.Clamp(scrollStart - (p.worldX - startX), 0, overflow);
-      if (next === this.ui.handScroll) return;
-      const delta = next - this.ui.handScroll;
-      this.ui.handScroll = next;
-      // Reposition only — a re-render mid-gesture would destroy the sprites under the finger.
-      for (const sprite of this.cardSprites) {
-        if (sprite.getData('origin') !== 'hand') continue;
-        sprite.x -= delta;
-        this.clipToHandStrip(sprite);
-      }
+      this.scrollHandBy(scrollStart - (p.worldX - startX));
     });
+    strip.on('pointerup', () => this.renderAll());
     this.hud.push(strip);
   }
 
@@ -4301,6 +4509,22 @@ export class GameScene extends Phaser.Scene {
       }
       if (wsCards.length === 0) {
         this.hud.push(label(this, wsRect.centerX, cardY, t('mobile.editorEmpty'), 8, TEXT.muted));
+      } else if (interactive && wsMeld && wsSlotAt === undefined && !this.config.tutorial) {
+        for (const sp of meldSplitIndices(wsCards)) {
+          const cutX = startX + (sp.index - 0.5) * gap;
+          this.hud.push(
+            new PixelButton(this, cutX, wsRect.y + 8, t('mobile.splitHere'), () => {
+              this.splitDisplayedMeld(wsMeld, wsCards, sp.index);
+            }, {
+              textureBase: 'btn-small',
+              w: 15,
+              h: 12,
+              size: 8,
+              color: sp.clean ? ACTION.primary : ACTION.secondary,
+              tooltip: t('tooltip.splitMeld'),
+            }).setDepth(6),
+          );
+        }
       }
       const reasons = wsMeld && invalidReasons.get(wsMeld.id);
       if (reasons) {
@@ -4491,7 +4715,12 @@ export class GameScene extends Phaser.Scene {
   private wireDrag(sprite: Phaser.GameObjects.Image): void {
     const baseW = sprite.getData('baseW') as number;
     const baseH = sprite.getData('baseH') as number;
+    const isHandCard = sprite.getData('origin') === 'hand';
     const FINGER_LIFT = view().touch ? FINGER_LIFT_TOUCH : 0;
+    let pressWorldX = 0;
+    let pressWorldY = 0;
+    let pressScrollStart = 0;
+    let handGesture: 'undecided' | 'scroll' | 'drag' = 'undecided';
     sprite.on('pointerover', () => {
       if (sprite.getData('dragging')) return;
       sprite.setDisplaySize(baseW + 4, baseH + 5);
@@ -4502,40 +4731,36 @@ export class GameScene extends Phaser.Scene {
       sprite.setDisplaySize(baseW, baseH);
       sprite.setDepth(10);
     });
-    sprite.on('pointerdown', () => sprite.setData('dragged', false));
-    sprite.on('dragstart', () => {
-      sprite.setData('dragging', true);
-      sprite.setDepth(300);
-      sprite.setAlpha(0.95);
-      sprite.setDisplaySize(baseW * 1.15, baseH * 1.15);
-      // Zoomed table (Phase 14 Wave D) clips content to the table area via the tableContainer's
-      // geometry mask; a dragged card must escape it so dragging toward the hand doesn't visually
-      // clip mid-drag. Drop logic never consulted the mask, so this is purely cosmetic. Lift the
-      // sprite out of the masked container back onto the scene's own display list — renderAll()
-      // fully rebuilds the table on drop/settle, so nothing needs to put it back afterward.
-      if (sprite.parentContainer) {
-        sprite.parentContainer.remove(sprite);
-        this.sys.displayList.add(sprite);
-      }
-      this.dragShadow = this.add
-        .ellipse(sprite.x + 2, sprite.y + 5, baseW * 1.05, baseH * 0.5, SURFACE.scrim, 0.35)
-        .setDepth(299);
-      // Picking up the card that would end the match is worth hearing. A louder sample, not slow
-      // motion — the player is mid-decision and does not want to be waited on.
-      playSfx(this, 'sfx-pickup', sprite.getData('lastCard') ? 0.75 : 0.4);
-      haptic('tick');
-      this.hideMeldReasonTooltip();
-      this.snapTargets = this.computeSnapTargetsFor(sprite.getData('cardId') as string);
-      this.showDropZoneHighlights();
+    sprite.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      sprite.setData('dragged', false);
+      pressWorldX = p.worldX;
+      pressWorldY = p.worldY;
+      pressScrollStart = this.ui.handScroll;
+      handGesture = isHandCard && this.currentHandOverflow > 0 ? 'undecided' : 'drag';
     });
-    sprite.on('drag', (_p: Phaser.Input.Pointer, dragX: number, dragY: number) => {
+    sprite.on('dragstart', () => {
+      if (this.input.pointer1.isDown && this.input.pointer2.isDown) return;
+      sprite.setData('dragging', true);
+      if (handGesture === 'undecided') return; // wait for first 6-unit travel to separate horizontal scroll from card lift
+      this.activateSpriteDragLift(sprite, baseW, baseH);
+    });
+    sprite.on('drag', (p: Phaser.Input.Pointer, dragX: number, dragY: number) => {
+      if (this.input.pointer1.isDown && this.input.pointer2.isDown) return;
+      if (handGesture === 'undecided') {
+        const decision = classifyHandGesture(p.worldX - pressWorldX, p.worldY - pressWorldY, this.currentHandOverflow > 0);
+        if (decision === 'undecided') return;
+        handGesture = decision;
+        if (handGesture === 'drag') {
+          this.activateSpriteDragLift(sprite, baseW, baseH);
+        }
+      }
       sprite.setData('dragged', true);
-      // A card leans into the direction it is being thrown, capped hard: enough to feel like a
-      // physical object, never enough to make the rank and suit harder to read mid-drag.
+      if (handGesture === 'scroll') {
+        this.scrollHandBy(pressScrollStart - (p.worldX - pressWorldX));
+        return;
+      }
       const lean = Phaser.Math.Clamp((dragX - sprite.x) * DRAG_TILT_PER_UNIT, -DRAG_TILT_MAX, DRAG_TILT_MAX);
       sprite.setAngle(settings.motionScale() > 0 ? lean : 0);
-      // On a finger, the card is held above the contact point instead of under it — otherwise the
-      // thumb covers both the card being moved and the place it is going.
       const y = dragY - FINGER_LIFT;
       sprite.setPosition(dragX, y);
       this.dragShadow?.setPosition(dragX + 2, y + 7);
@@ -4543,20 +4768,45 @@ export class GameScene extends Phaser.Scene {
       this.updateDropZoneHover(dragX, dragY);
     });
     sprite.on('dragend', () => {
+      const wasScroll = handGesture === 'scroll';
+      const wasUndecided = handGesture === 'undecided';
+      handGesture = 'drag';
       sprite.setData('dragging', false);
-      sprite.setAngle(0); // drop the drag lean before the card settles anywhere
+      sprite.setAngle(0);
       this.dragShadow?.destroy();
       this.dragShadow = null;
       this.clearDropZoneHighlights();
-      this.onCardDropped(sprite);
       this.snapTargets = [];
-      // Restore container membership synchronously, mirroring the old per-object setMask()
-      // restore here. Most drop outcomes tween the sprite and call renderAll() on completion,
-      // which destroys this sprite and the whole container together anyway — but a
-      // tutorial-blocked drop only tweens the sprite back home without ever re-rendering, so it
-      // must be re-clipped, not left floating outside the table's mask.
-      if (this.tableContainer && sprite.active) this.tableContainer.add(sprite);
+      if (wasScroll) {
+        this.renderAll();
+        return;
+      }
+      if (wasUndecided) {
+        sprite.setPosition(sprite.getData('homeX') as number, sprite.getData('homeY') as number);
+        sprite.setDisplaySize(baseW, baseH);
+        return;
+      }
+      this.onCardDropped(sprite);
+      if (this.tableContainer && sprite.active && sprite.getData('origin') === 'table') this.tableContainer.add(sprite);
     });
+  }
+
+  private activateSpriteDragLift(sprite: Phaser.GameObjects.Image, baseW: number, baseH: number): void {
+    sprite.setDepth(300);
+    sprite.setAlpha(0.95);
+    sprite.setDisplaySize(baseW * 1.15, baseH * 1.15);
+    if (sprite.parentContainer) {
+      sprite.parentContainer.remove(sprite);
+      this.sys.displayList.add(sprite);
+    }
+    this.dragShadow = this.add
+      .ellipse(sprite.x + 2, sprite.y + 5, baseW * 1.05, baseH * 0.5, SURFACE.scrim, 0.35)
+      .setDepth(299);
+    playSfx(this, 'sfx-pickup', sprite.getData('lastCard') ? 0.75 : 0.4);
+    haptic('tick');
+    this.hideMeldReasonTooltip();
+    this.snapTargets = this.computeSnapTargetsFor(sprite.getData('cardId') as string);
+    this.showDropZoneHighlights();
   }
 
   /** True inside the table drop area, matching `onCardDropped`'s own bounds check exactly — hover
@@ -4647,6 +4897,7 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     const target = snapTargetFor(this.snapTargets, zone ? zone.meldId : null);
+    if (zone && target?.status === 'legal') haptic('tick');
     if (!target || settings.helperFlags().ghostPreview === 'off') {
       this.clearGhostPreview();
       return;
@@ -4928,6 +5179,7 @@ export class GameScene extends Phaser.Scene {
       }
       if (heldSprite) {
         this.hud.push(this.selectionRing(heldSprite));
+        this.renderQuickPlayPills(heldSprite);
       }
     }
 
@@ -4945,11 +5197,85 @@ export class GameScene extends Phaser.Scene {
         if (snap) this.showGhostPreview(snap, focused.rect);
       }
     } else if (this.r.portrait && this.ui.selectedCardId === null) {
-      // touch-only one-line caption: guides an untouched board, or points at the ✗ badge once a
-      // meld is invalid — replaced above by the keyboard-driven select hint once the focus ring shows.
-      const capText = hasInvalidMeld ? t('mobile.warnHint') : t('mobile.tapHint');
-      this.hud.push(label(this, this.r.selectHint.x, this.r.selectHint.y, capText, 7, TEXT.muted));
+      // Skip the secondary hint whenever `reasonBg` has grown tall enough (multi-line invalid
+      // explanation or checklist) to reach into `selectHint`'s y-band — avoids ghosted overlapping text.
+      const reasonTop = this.reasonBg.visible ? this.reasonBg.y - this.reasonBg.height : Infinity;
+      if (reasonTop > this.r.selectHint.y + 6) {
+        const capText = hasInvalidMeld ? t('mobile.warnHint') : t('mobile.tapHint');
+        this.hud.push(label(this, this.r.selectHint.x, this.r.selectHint.y, capText, 7, TEXT.muted));
+      }
     }
+  }
+
+  /**
+   * Thumb-zone 1-tap helpers shown above a selected hand card (outside tutorial mode):
+   * 1. `+ Baixar jogo (N)` when the selected card completes a full legal 3+ card meld in hand —
+   *    highlights the partner cards and drops the whole meld in one tap instead of 3+ drags.
+   * 2. `↗ Encaixar` when the selected card legally extends **exactly one** existing table meld.
+   */
+  private renderQuickPlayPills(heldSprite: Phaser.GameObjects.Image): void {
+    if (!this.editor || this.config.tutorial || heldSprite.getData('origin') !== 'hand') return;
+    const cardId = this.ui.selectedCardId;
+    if (!cardId) return;
+    const remaining = this.editor.getRemainingHand();
+    const handMeld = bestHandMeldContaining(remaining, cardId);
+    const quickMeldId = unambiguousTableTarget(this.computeSnapTargetsFor(cardId));
+    if (!handMeld && !quickMeldId) return;
+
+    if (handMeld) {
+      for (const partner of handMeld) {
+        if (partner.id === cardId) continue;
+        const ps = this.cardSprites.find((s) => s.getData('cardId') === partner.id && s.visible);
+        if (!ps) continue;
+        const ring = this.add.graphics().setDepth(258);
+        this.drawDashedRect(ring, ps.x - ps.displayWidth / 2 - 1, ps.y - ps.displayHeight / 2 - 1, ps.displayWidth + 2, ps.displayHeight + 2, CHROME_GOLD, 0.85, 1, 3, 2);
+        this.hud.push(ring);
+      }
+    }
+
+    const pillY = this.r.handY - CARD_H / 2 - 10;
+    const both = handMeld !== null && quickMeldId !== null;
+    const centerX = this.r.handCenterX;
+    // Tray guard absorbs any slight mis-tap in the 4-unit seam between the two pills so a thumb
+    // never accidentally drops a 1-card orphan onto the whole-table `new` zone behind it.
+    const trayW = both ? 144 : 78;
+    const tray = this.add.rectangle(centerX, pillY, trayW, 20, SURFACE.overlay, 0.55).setDepth(274).setInteractive({ useHandCursor: false });
+    this.hud.push(tray);
+    if (handMeld) {
+      const x = both ? centerX - 35 : centerX;
+      const btn = new PixelButton(this, x, pillY, t('mobile.playMeld', { n: handMeld.length }), () => {
+        this.playHandMeldBundle(handMeld);
+      }, { textureBase: 'btn-small', w: 72, h: 16, size: 8, color: ACTION.primary }).setDepth(275);
+      this.hud.push(btn);
+    }
+    if (quickMeldId) {
+      const x = both ? centerX + 37 : centerX;
+      const btn = new PixelButton(this, x, pillY, t('mobile.quickFit'), () => {
+        this.placeSelected('meld', quickMeldId);
+      }, { textureBase: 'btn-small', w: 64, h: 16, size: 8, color: ACTION.secondary }).setDepth(275);
+      this.hud.push(btn);
+    }
+  }
+
+  private playHandMeldBundle(cards: readonly Card[]): void {
+    if (!this.editor || cards.length < 3) return;
+    for (const c of cards) {
+      if (!this.tutorialPermits({ type: 'playHandCard', cardId: c.id })) {
+        this.tutorialReject();
+        return;
+      }
+    }
+    const before = this.cardPositions();
+    const first = cards[0]!;
+    if (!this.editor.playHandCard(first.id, null)) return;
+    const createdId = this.editor.getDraft().melds.find((m) => m.cards.some((c) => c.id === first.id))?.id ?? null;
+    for (const rest of cards.slice(1)) this.editor.playHandCard(rest.id, createdId);
+    this.ui.selectedCardId = null;
+    this.clearLastMove();
+    playSfx(this, 'sfx-snap', 0.55);
+    haptic('bump');
+    playlog.record('quickMeld', { count: cards.length });
+    this.refreshDraft(before);
   }
 
   /**

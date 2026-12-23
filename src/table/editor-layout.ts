@@ -45,8 +45,13 @@ export function editorZones(r: GameRegions): EditorZones {
 function portraitZones(r: GameRegions): EditorZones {
   const x = r.tableLeft;
   const w = r.tableAreaW;
-  const meldList: Rect = { x, y: r.tableTop, w, h: MELD_LIST_H };
-  const workspace: Rect = { x, y: meldList.y + meldList.h + GAP, w, h: WORKSPACE_H };
+  // On taller portrait phones (r.h > 480), split the reclaimed vertical glass between the meld
+  // list and the workspace; at the authored 480 height `extra` is 0, keeping 112 / 92 / 44 exact.
+  const extra = Math.max(0, r.h - 480);
+  const extraList = Math.floor(extra * 0.6);
+  const extraWs = extra - extraList;
+  const meldList: Rect = { x, y: r.tableTop, w, h: MELD_LIST_H + extraList };
+  const workspace: Rect = { x, y: meldList.y + meldList.h + GAP, w, h: WORKSPACE_H + extraWs };
   const handStrip: Rect = { x, y: workspace.y + workspace.h + GAP, w, h: HAND_STRIP_H };
   return { meldList, workspace, handStrip };
 }

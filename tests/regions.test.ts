@@ -165,9 +165,45 @@ describe('gameRegions portrait', () => {
     expect(r.mexeToggle.x + r.mexeToggle.w / 2).toBeLessThanOrEqual(r.undo.x - r.undo.w / 2);
   });
 
-  it('zoom buttons sit right of gear in the control row, without overlapping it or each other', () => {
-    expect(r.zoomIn.x - r.zoomIn.w / 2).toBeGreaterThanOrEqual(r.gear.x + r.gear.w / 2);
+  it('gear sits in the top-right status bar and sort sits beside the hand rail', () => {
+    expect(r.gear.y + r.gear.h / 2).toBeLessThanOrEqual(r.barH);
+    expect(r.gear.x).toBeGreaterThan(220);
+    expect(r.sort.x + r.sort.w / 2).toBeLessThanOrEqual(r.handZone.x);
+    expect(r.sort.y).toBe(r.handY);
+  });
+
+  it('zoom buttons sit in their own right cluster, clear of reset and inset from the screen bezel', () => {
+    expect(r.zoomIn.x - r.zoomIn.w / 2).toBeGreaterThanOrEqual(r.reset.x + r.reset.w / 2 + 16);
     expect(r.zoomOut.x - r.zoomOut.w / 2).toBeGreaterThanOrEqual(r.zoomIn.x + r.zoomIn.w / 2);
+    expect(r.zoomOut.x + 17).toBeLessThanOrEqual(r.w - 10);
+    expect(r.mexeToggle.x - 19).toBeGreaterThanOrEqual(10);
+  });
+});
+
+describe('gameRegions portrait on a taller-than-16:9 phone (270x582)', () => {
+  const r = gameRegions({ w: 270, h: 582, portrait: true, touch: true });
+
+  it('grows tableAreaH by the full vertical delta while keeping the action panel pinned to the bottom', () => {
+    const base = gameRegions(PORTRAIT);
+    expect(r.h).toBe(582);
+    expect(r.tableAreaH - base.tableAreaH).toBe(582 - 480);
+    expect(r.actionPanel.y + r.actionPanel.h).toBe(582);
+  });
+
+  it('keeps every touch hit box inside the world and clear of every neighbour', () => {
+    const list = controls(r);
+    for (const [, b] of list) {
+      const hb = hitBox(b, true);
+      expect(hb.x - hb.w / 2).toBeGreaterThanOrEqual(4);
+      expect(hb.x + hb.w / 2).toBeLessThanOrEqual(r.w - 2);
+      expect(hb.y - hb.h / 2).toBeGreaterThanOrEqual(0);
+      expect(hb.y + hb.h / 2).toBeLessThanOrEqual(r.h);
+    }
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        expect(overlaps(hitBox(list[i]![1], true), hitBox(list[j]![1], true))).toBe(false);
+      }
+    }
   });
 });
 

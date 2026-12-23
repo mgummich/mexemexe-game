@@ -33,8 +33,14 @@ export const LANDSCAPE_H = 270;
  * allowed to grow horizontally up to this cap instead; anything wider (32:9 monitors) gets bars.
  */
 export const LANDSCAPE_MAX_W = 630;
-const PORTRAIT_W = 270;
-const PORTRAIT_H = 480;
+export const PORTRAIT_W = 270;
+export const PORTRAIT_H = 480;
+/**
+ * Tallest portrait world we will author — exact mirror of `LANDSCAPE_MAX_W` for 19.5:9-to-21:9
+ * phones held upright (e.g. 390x844 -> 270x582). Eliminates the ~18% top/bottom letterbox bars
+ * and hands the extra vertical glass directly to the table and hand.
+ */
+export const PORTRAIT_MAX_H = 630;
 
 /**
  * Portrait needs a margin over square (1.05) so a window sitting at almost exactly 1:1 can't
@@ -44,7 +50,7 @@ export function pickProfile(winW: number, winH: number, coarsePointer: boolean):
   const portrait = winH > winW * 1.05;
   return {
     w: portrait ? PORTRAIT_W : landscapeWidth(winW, winH),
-    h: portrait ? PORTRAIT_H : LANDSCAPE_H,
+    h: portrait ? portraitHeight(winW, winH) : LANDSCAPE_H,
     portrait,
     touch: coarsePointer,
   };
@@ -66,9 +72,21 @@ function landscapeWidth(winW: number, winH: number): number {
   return Math.round(clamped / 6) * 6;
 }
 
+/**
+ * Portrait world height for a window: the width stays 270 and the height follows the window's
+ * aspect ratio on tall phones, never shorter than the authored 480 grid (4:3 tablets keep 480)
+ * and never taller than PORTRAIT_MAX_H, quantised to multiples of 6.
+ */
+function portraitHeight(winW: number, winH: number): number {
+  if (winW <= 0) return PORTRAIT_H;
+  const wanted = (winH / winW) * PORTRAIT_W;
+  const clamped = Math.min(PORTRAIT_MAX_H, Math.max(PORTRAIT_H, wanted));
+  return Math.round(clamped / 6) * 6;
+}
+
 /** True when two profiles differ in a way that requires scenes to re-lay-out. */
 export function profileChanged(a: ViewProfile, b: ViewProfile): boolean {
-  return a.portrait !== b.portrait || a.touch !== b.touch || a.w !== b.w;
+  return a.portrait !== b.portrait || a.touch !== b.touch || a.w !== b.w || a.h !== b.h;
 }
 
 function detect(): ViewProfile {

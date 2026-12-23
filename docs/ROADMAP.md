@@ -45,10 +45,6 @@ is provisional and awaiting playtest evidence.**
   move.
 - **Rules panel sectioning** — the in-game help is one long panel; split it by
   topic.
-- **Small-phone pass** — no SE/mini-class runtime has been exercised; narrow
-  screens are unconfirmed rather than known good.
-- **Mobile usability polish** — quick-move helpers (send a card to its obvious
-  destination), clearer drag affordances on crowded tables.
 - **Playtest hardening** — the two flaky specs on record were addressed, and
   then measured: `@perf` tests read fps over their own window and now report every
   window they measured (`measureFpsSamples` in `e2e/screenshot.spec.ts`), so a

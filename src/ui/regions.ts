@@ -205,79 +205,78 @@ function landscape(p: ViewProfile): GameRegions {
 }
 
 /**
- * Portrait: table on top (it gets the whole width — no reserved right column), hand below it,
- * then a pinned action bar. FEITO and COMPRAR sit side by side at 40 and 36 units tall so they
- * clear a comfortable touch size once the 270-wide world is scaled up to a phone screen.
+ * Portrait: table on top (it gets the whole width — no reserved right column), hand below it
+ * with Sort attached directly to its left, Pause/Settings gear in the top-right status bar, and
+ * a pinned bottom bar with two clean clusters (Edit/History + Table Zoom) above COMPRAR and FEITO.
+ * On tall phones (`p.h > 480`), bottom-anchored furniture shifts down by `dy = h - 480` so the
+ * table grows into the extra vertical glass instead of letterboxing.
  */
 function portrait(p: ViewProfile): GameRegions {
+  const h = Math.max(480, p.h);
+  const dy = h - 480;
   return {
     w: 270,
-    h: 480,
+    h,
     portrait: true,
     touch: p.touch,
 
     barH: 44,
-    deckImg: { x: 20, y: 20 },
-    deckText: { x: 32, y: 14 },
-    opponentX0: 62,
-    opponentStep: 66,
-    opponentY: 20,
+    deckImg: { x: 18, y: 18 },
+    deckText: { x: 28, y: 12 },
+    opponentX0: 54,
+    opponentStep: 56,
+    opponentY: 18,
 
     banner: { x: 135, y: 52 },
     lastMove: { x: 135, y: 66, wrap: 250 },
     onlineNotice: { x: 135, y: 78, wrap: 250 },
     onlineDot: { x: 8, y: 40 },
     onlineTimer: { x: 18, y: 50 },
-    speedClock: { x: 210, y: 14 },
-    // Portrait has no room beside the clock, so the row sits just under the top bar, above the
-    // table area (tableTop is 88).
+    speedClock: { x: 192, y: 14 },
     // Portrait's bar is 44 tall, so the Tempo row takes its second line rather than the band
-    // below, which belongs to the banner and the last-move line.
+    // below, which belongs to the banner and the last-move line. Kept left of the top-right gear.
     tempoHud: { x: 6, y: 34 },
     tempoButtons: [
-      { x: 150, y: 34, w: 30, h: 16, size: 7 },
-      { x: 186, y: 34, w: 30, h: 16, size: 7 },
-      { x: 222, y: 34, w: 30, h: 16, size: 7 },
+      { x: 126, y: 34, w: 30, h: 16, size: 7 },
+      { x: 162, y: 34, w: 30, h: 16, size: 7 },
+      { x: 198, y: 34, w: 30, h: 16, size: 7 },
     ],
 
     tableTop: 88,
-    tableBottom: 320,
+    tableBottom: 320 + dy,
     tableLeft: 8,
     tableAreaW: 254,
-    tableAreaH: 320 - 88 - 6,
+    tableAreaH: 320 + dy - 88 - 6,
     tableRightBound: 270 - 4,
 
-    handY: 344,
-    handCenterX: 135,
-    handSpan: 210,
-    handZone: { x: 10, y: 344 - 24, w: 250, h: 48 },
+    handY: 344 + dy,
+    handCenterX: 152,
+    handSpan: 196,
+    handZone: { x: 42, y: 344 + dy - 24, w: 220, h: 48 },
 
-    actionPanel: { x: 0, y: 360, w: 270, h: 120 },
+    actionPanel: { x: 0, y: 360 + dy, w: 270, h: 120 },
     controlPanel: null,
-    feito: { x: 192, y: 452, w: 140, h: 40, size: 12 },
-    comprar: { x: 66, y: 452, w: 104, h: 36, size: 9 },
-    // One row, 8 controls, centres exactly 34 apart — 8 * 34 = 272 barely exceeds the 270-wide
-    // world, so the row is centred with a 1-unit hitbox spill off each edge (imperceptible)
-    // rather than 8 controls squeezed to <34 (that reopens the overlap bug this fixes). y412, h31
-    // hit box spans 396.5-427.5 — clear of reason/selectHint above and feito/comprar (y452, h40,
-    // spans 432-472) below.
-    mexeToggle: { x: 16, y: 412, w: 32, h: 28, size: 9 },
-    undo: { x: 50, y: 412, w: 32, h: 28, size: 9 },
-    redo: { x: 84, y: 412, w: 32, h: 28, size: 9 },
-    reset: { x: 118, y: 412, w: 32, h: 28, size: 9 },
-    sort: { x: 152, y: 412, w: 32, h: 28, size: 9 },
-    gear: { x: 186, y: 412, w: 32, h: 28, size: 9 },
-    zoomIn: { x: 220, y: 412, w: 32, h: 28, size: 7 },
-    zoomOut: { x: 254, y: 412, w: 32, h: 28, size: 7 },
+    feito: { x: 192, y: 452 + dy, w: 140, h: 40, size: 12 },
+    comprar: { x: 66, y: 452 + dy, w: 104, h: 36, size: 9 },
+    // Pause/Settings lives in the top-right status bar (passive zone, clear of thumb-drag arcs);
+    // Sort sits directly beside the hand cards it sorts. That leaves 6 spacious controls in two
+    // semantic clusters (Edit/History on the left, Zoom on the right) inset safely from both iOS
+    // edge-swipe bezels (hit boxes inside x = 11..257).
+    gear: { x: 251, y: 16, w: 26, h: 22, size: 9 },
+    sort: { x: 22, y: 344 + dy, w: 28, h: 28, size: 9 },
+    mexeToggle: { x: 30, y: 412 + dy, w: 38, h: 28, size: 9 },
+    undo: { x: 72, y: 412 + dy, w: 32, h: 28, size: 9 },
+    redo: { x: 108, y: 412 + dy, w: 32, h: 28, size: 9 },
+    reset: { x: 144, y: 412 + dy, w: 32, h: 28, size: 9 },
+    zoomIn: { x: 202, y: 412 + dy, w: 32, h: 28, size: 8 },
+    zoomOut: { x: 240, y: 412 + dy, w: 32, h: 28, size: 8 },
 
-    // Bottom-anchored, just above the control row. Growing downward from y374 meant a long reason
-    // plus the beginner checklist drew straight over the undo/redo/reset buttons and made them
-    // unreadable; growing upward puts any overflow over quiet table felt instead, and the
-    // backdrop GameScene draws behind it keeps it legible there.
-    reason: { x: 135, y: 392, wrap: 250, originY: 1, size: 9 },
-    selectHint: { x: 135, y: 366 },
+    // Bottom-anchored, just above the control row. Growing upward puts any overflow over quiet
+    // table felt, and the backdrop GameScene draws behind it keeps it legible there.
+    reason: { x: 135, y: 392 + dy, wrap: 250, originY: 1, size: 9 },
+    selectHint: { x: 135, y: 366 + dy },
 
-    tooltip: { maxW: 150, minX: 0, maxX: 270 - 6, maxY: 480 - 170 },
+    tooltip: { maxW: 150, minX: 0, maxX: 270 - 6, maxY: h - 170 },
 
     tutorialPanel: { x: 8, y: 88, w: 254, h: 74 },
   };
