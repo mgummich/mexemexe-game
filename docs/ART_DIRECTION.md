@@ -14,7 +14,7 @@
 - Base wood/browns: `#4a3526`, `#5e4632`, `#2b2018`
 - Felt green: `#2e6b45` / kitchen toalha red-check: `#a5453a`
 - Cream card face: `#f7f2e7`, warm ink: `#2b2b33`
-- Hearts `#d82e2e`, Diamonds `#e07b28` (orange-red for suit distinction), Clubs/Spades `#2b2b33`
+- Four-colour CVD-safe suits: Hearts `#c22a2a`, Diamonds `#d8701e` (amber-orange), Clubs `#146b8c` (deep teal-blue), Spades `#2b2b33` (charcoal)
 - Accent gold: `#f7d23e`, confirm green `#2e9e50`, draw orange `#d8892e`, invalid red `#d83a3a`
 
 This is the *art* palette — what the world is painted in. The UI chrome reads
@@ -24,13 +24,12 @@ which is where a re-point of the interface happens; see
 
 ## Canvas & scaling
 
-- Logical canvas **480×270** landscape / **270×480** portrait (`src/ui/viewport.ts`),
+- Logical canvas **480×270** landscape (widening up to **630×270** on 19.5:9–21:9 phones) / **270×480** portrait (growing up to **270×630** on tall phones) (`src/ui/viewport.ts`),
   Phaser `pixelArt: true`, `roundPixels: true`, FIT scaling to whatever the device gives.
-- The canvas itself renders at **`RENDER_SCALE = 3`** — 1440×810 — and every camera is zoomed
+- The canvas itself renders at **`RENDER_SCALE = 3`** — 1440×810 at the base grid — and every camera is zoomed
   by the same factor, so scene code keeps writing plain world-unit coordinates while sprites
   land near their native texture size (`src/main.ts`).
-- Cards are **24×32 world units** from 72×96 files — native at `RENDER_SCALE`. Rank glyph
-  top-left ~8px, large suit pip bottom-right.
+- Cards are **24×32 world units** from 72×96 files — native at `RENDER_SCALE`. Stacked jumbo top-left index (rank directly above a mini suit pip inside the left 9-unit overlap strip), small top-right pip, large bottom pip.
 - No texture smoothing, no anti-aliased blur. Crisp 1px outlines, limited palettes per sprite.
 
 ### Resolution policy (Phase 26)

@@ -202,13 +202,13 @@ test('setup-en: the lineup reads in English', async ({ page }) => {
   });
 });
 
-test('mobile-portrait-setup: the lineup reflows into the 270x480 portrait world', async ({ page }) => {
+test('mobile-portrait-setup: the lineup reflows into the tall-phone portrait world without letterbox bars', async ({ page }) => {
   await page.setViewportSize(PHONE_PORTRAIT);
   await capture(page, '/?seed=42&showcase=setup', 'mobile-portrait-setup', async (p) => {
     await p.waitForFunction(() => window.__MEXE__.scene === 'setup');
   });
   const v = await page.evaluate(() => window.__MEXE__.viewport());
-  expect(v).toMatchObject({ w: 270, h: 480, portrait: true });
+  expect(v).toMatchObject({ w: 270, h: 582, portrait: true });
 });
 
 test('settings overlay', async ({ page }) => {
@@ -2297,11 +2297,11 @@ test('a11y-reduced-motion: ?motion=0 disables cosmetic tweens/fades', async ({ p
 
 // ---------- Phase 13: mobile layout + tap-first controls ----------
 
-test('mobile-portrait-menu: the menu reflows into the 270x480 portrait world', async ({ page }) => {
+test('mobile-portrait-menu: the menu reflows into the tall-phone portrait world', async ({ page }) => {
   await page.setViewportSize(PHONE_PORTRAIT);
   await capture(page, '/?seed=42&showcase=menu', 'mobile-portrait-menu');
   const v = await page.evaluate(() => window.__MEXE__.viewport());
-  expect(v).toMatchObject({ w: 270, h: 480, portrait: true });
+  expect(v).toMatchObject({ w: 270, h: 582, portrait: true });
 });
 
 test('mobile-portrait-game: full-width table, hand carousel and a pinned action bar', async ({ page }) => {
@@ -2310,7 +2310,9 @@ test('mobile-portrait-game: full-width table, hand carousel and a pinned action 
     await p.waitForFunction(() => window.__MEXE__.scene === 'game');
   });
   const v = await page.evaluate(() => window.__MEXE__.viewport());
-  expect(v.portrait).toBe(true);
+  expect(v).toMatchObject({ w: 270, h: 582, portrait: true });
+  const box = (await page.locator('canvas').boundingBox())!;
+  expect(box.height).toBeGreaterThan(PHONE_PORTRAIT.height - 8);
   // the portrait board hands the meld packer a much larger box than the landscape one
   expect(PORTRAIT_REGIONS.tableAreaW * PORTRAIT_REGIONS.tableAreaH).toBeGreaterThan(
     DESKTOP_REGIONS.tableAreaW * DESKTOP_REGIONS.tableAreaH,
@@ -3143,13 +3145,15 @@ test.describe('portrait', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
   test('tutorial: the step panel is on screen and NEXT advances in portrait', async ({ page }) => {
-    const s = 390 / 270;
-    const oy = (844 - 480 * s) / 2;
-    const tap = async (lx: number, ly: number): Promise<void> => { await page.touchscreen.tap(lx * s, ly * s + oy); };
+    const tap = async (lx: number, ly: number): Promise<void> => {
+      const [sx, sy] = await toCanvasPoint(page, lx, ly);
+      await page.touchscreen.tap(sx, sy);
+    };
 
     await page.goto('/?seed=42&showcase=menu');
     await page.waitForFunction(() => window.__MEXE__?.ready === true, undefined, { timeout: 20_000 });
-    await tap(135, (168 / 270) * 480); // MenuScene first-run primary CTA, portrait-remapped
+    const vh = await page.evaluate(() => window.__MEXE__.viewport().h);
+    await tap(135, (168 / 270) * vh); // MenuScene first-run primary CTA, portrait-remapped
     await page.waitForFunction(() => window.__MEXE__.scene === 'tutorial' && window.__MEXE__.tutorialStep === 0);
 
     await tap(93, 150); // tutorial NEXT, portrait panel (r.tutorialPanel band over the table)
@@ -3205,6 +3209,94 @@ test.describe('landscape touch', () => {
       expect(b.y + Math.max(b.h, 31) / 2).toBeLessThanOrEqual(cp.y + cp.h);
     }
     expect(cp.y + cp.h).toBeLessThanOrEqual(r.actionPanel.y);
+  });
+});
+
+test.describe('small phone SE & mobile UX polish', () => {
+  test.use({ viewport: { width: 375, height: 667 }, hasTouch: true, isMobile: true });
+
+  test('mobile-small-phone-se: 375x667 SE-class screen keeps 270x480 portrait layout playable', async ({ page }) => {
+    await capture(page, '/?seed=77&showcase=mexe', 'mobile-small-phone-se', async (p) => {
+      await p.waitForFunction(() => window.__MEXE__.scene === 'game' && window.__MEXE__.mexe !== null);
+      await waitForSettledBoard(p);
+      const v = await p.evaluate(() => window.__MEXE__.viewport());
+      expect(v).toMatchObject({ w: 270, h: 480, portrait: true, touch: true });
+      const r = gameRegions(v);
+      // Cycle sort Suit -> Rank -> Melds via the hand-rail sort button
+      await tapWorld(p, r.sort.x, r.sort.y);
+      await tapWorld(p, r.sort.x, r.sort.y);
+    });
+  });
+
+  test('mobile-card-surface-scroll: swiping horizontally directly across hand cards scrolls an overflowing rack without dropping a card', async ({ page }) => {
+    await page.setViewportSize(PHONE_PORTRAIT);
+    await capture(page, '/?seed=12460&showcase=mexe&crowd=44', 'mobile-card-surface-scroll', async (p) => {
+      await p.waitForFunction(() => window.__MEXE__.scene === 'game' && window.__MEXE__.mexe !== null);
+      await waitForSettledBoard(p);
+      const draftBefore = await p.evaluate(() => window.__MEXE__.mexe!.getDraft());
+      const r = gameRegions(await p.evaluate(() => window.__MEXE__.viewport()));
+      const [sx, sy] = await toCanvasPoint(p, r.handZone.x + r.handZone.w - 18, r.handY);
+      const [ex, ey] = await toCanvasPoint(p, r.handZone.x + 18, r.handY);
+      await p.mouse.move(sx, sy);
+      await p.mouse.down();
+      await p.mouse.move(ex, ey, { steps: 10 });
+      await p.mouse.up();
+      expect(await p.evaluate(() => window.__MEXE__.mexe!.handScroll())).toBeGreaterThan(0);
+      expect(await p.evaluate(() => window.__MEXE__.mexe!.getDraft())).toEqual(draftBefore);
+    });
+  });
+
+  test('mobile-portrait-split-focus: portrait magnifier opens on a 6-card run and splits it into two valid 3-card runs in 1 tap', async ({ page }) => {
+    await page.setViewportSize(PHONE_PORTRAIT);
+    await capture(page, '/?seed=12460&showcase=mexe&crowd=44', 'mobile-portrait-split-focus', async (p) => {
+      await p.waitForFunction(() => window.__MEXE__.scene === 'game' && window.__MEXE__.mexe !== null);
+      await waitForSettledBoard(p);
+      const r = gameRegions(await p.evaluate(() => window.__MEXE__.viewport()));
+      const before = await p.evaluate(() => window.__MEXE__.mexe!.getDraft()!.melds);
+      const meld6 = before.find((m) => m.cards.length === 6)!;
+      expect(meld6).toBeDefined();
+      const icon = await focusIconLogicalPos(p, meld6.id, r);
+      await tapWorldUntil(p, icon.x, icon.y, () => window.__MEXE__.mexe!.focusedMeldId() !== null);
+      expect(await p.evaluate(() => window.__MEXE__.mexe!.focusedMeldId())).toBe(meld6.id);
+      // Midpoint split button sits directly at x = r.w / 2 above the 6-card row (index 3 of 6).
+      const ch = 32 * 1.35;
+      const panelHApprox = 14 + 14 + ch + 10 + 12 + 10;
+      const rowY = r.h / 2 - panelHApprox / 2 + 14 + 14 + ch / 2;
+      await tapWorld(p, r.w / 2, rowY - ch / 2 - 7);
+      await expect.poll(() => p.evaluate(() => window.__MEXE__.mexe!.getDraft()!.melds.length)).toBe(before.length + 1);
+      expect(await p.evaluate(() => window.__MEXE__.invalidMeldReasons())).toEqual([]);
+    });
+  });
+
+  test('mobile-quick-play-meld: selecting a card in a ready hand meld offers a 1-tap play-meld pill', async ({ page }) => {
+    await page.setViewportSize(PHONE_PORTRAIT);
+    await capture(page, '/?seed=12460&showcase=mexe&crowd=44', 'mobile-quick-play-meld', async (p) => {
+      await p.waitForFunction(() => window.__MEXE__.scene === 'game' && window.__MEXE__.mexe !== null);
+      await waitForSettledBoard(p);
+      const r = gameRegions(await p.evaluate(() => window.__MEXE__.viewport()));
+      // Switch Suit -> Rank -> Melds so ready melds move to the visible left of the hand strip
+      await tapWorld(p, r.sort.x, r.sort.y);
+      await tapWorld(p, r.sort.x, r.sort.y);
+      const targetCard = await p.evaluate(() => {
+        const hand = window.__MEXE__.state!()!.players[0]!.hand;
+        for (const c of hand) {
+          const pos = window.__MEXE__.mexe!.cardPos(c.id);
+          if (pos && pos.x >= 56 && pos.x <= 120) return { id: c.id, x: pos.x };
+        }
+        return null;
+      });
+      expect(targetCard).not.toBeNull();
+      // Tap the exposed left index column of `4♥` (part of a ready hearts run AND a table fit,
+      // so both quick-play pills render above the hand rail, with `+ Baixar jogo` on the left).
+      await tapWorld(p, targetCard!.x - 6, r.handY);
+      await expect.poll(() => p.evaluate(() => window.__MEXE__.mexe!.selection())).toBe(targetCard!.id);
+      const pillX = r.handCenterX - 35;
+      const pillY = r.handY - 16 - 10;
+      await tapWorld(p, pillX, pillY);
+      await expect.poll(() => p.evaluate(() => window.__MEXE__.mexe!.getDraft()!.handCardsPlayed.length)).toBeGreaterThanOrEqual(3);
+      const validation = (await p.evaluate(() => window.__MEXE__.validation)) as { ok: boolean };
+      expect(validation.ok).toBe(true);
+    });
   });
 });
 

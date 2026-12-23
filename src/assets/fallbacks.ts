@@ -53,7 +53,7 @@ function makeCardFace(scene: Phaser.Scene, key: string, suit: Suit, rank: number
   ctx.fillRect(0, 0, w, h);
   ctx.strokeStyle = '#8a7a5e';
   ctx.strokeRect(0.5, 0.5, w - 1, h - 1);
-  const color = suit === 'hearts' ? '#d82e2e' : suit === 'diamonds' ? '#e07b28' : '#2b2b33';
+  const color = suit === 'hearts' ? '#d82e2e' : suit === 'diamonds' ? '#e07b28' : suit === 'clubs' ? '#146b8c' : '#2b2b33';
   ctx.fillStyle = color;
   ctx.font = 'bold 9px monospace';
   ctx.textBaseline = 'top';

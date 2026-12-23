@@ -38,6 +38,14 @@ describe('editorZones', () => {
   it('never reaches into the action bar', () => {
     expect(zones.handStrip.y + zones.handStrip.h).toBeLessThanOrEqual(PORTRAIT.actionPanel.y);
   });
+
+  it('grows meldList and workspace on a tall 19.5:9 portrait phone (270x582) without reaching into the action bar', () => {
+    const tall = gameRegions({ w: 270, h: 582, portrait: true, touch: true });
+    const tallZones = editorZones(tall);
+    expect(tallZones.meldList.h).toBeGreaterThan(zones.meldList.h);
+    expect(tallZones.workspace.h).toBeGreaterThan(zones.workspace.h);
+    expect(tallZones.handStrip.y + tallZones.handStrip.h).toBeLessThanOrEqual(tall.actionPanel.y);
+  });
 });
 
 describe('editorZones landscape', () => {

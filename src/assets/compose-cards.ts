@@ -12,6 +12,45 @@ import { rankLabel } from './fallbacks';
  */
 const TEX_SCALE = 1.5;
 
+/**
+ * CVD-safe four-colour suit inks: Hearts red, Diamonds warm amber, Clubs deep teal-blue, Spades
+ * dark charcoal. Clubs and Spades used to share `#2b2b33`, which made overlapped black cards in a
+ * 12+ card mobile hand indistinguishable once the neighbour covered the centre pip.
+ */
+export const SUIT_INK: Record<(typeof SUITS)[number], string> = {
+  hearts: '#c22a2a',
+  diamonds: '#d8701e',
+  clubs: '#146b8c',
+  spades: '#2b2b33',
+};
+
+/**
+ * Tints `suit-clubs.png` from charcoal to deep teal while preserving its 1px dark outline and
+ * upper-left specular highlight, so it sits in the exact same pixel-art family as `suit-hearts`.
+ */
+function tintClubsPip(src: HTMLImageElement): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = src.width;
+  c.height = src.height;
+  const ctx = c.getContext('2d')!;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(src, 0, 0);
+  const img = ctx.getImageData(0, 0, c.width, c.height);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    if ((d[i + 3] ?? 0) === 0) continue;
+    const peak = Math.max(d[i] ?? 0, d[i + 1] ?? 0, d[i + 2] ?? 0);
+    if (peak < 28) continue; // keep 1px dark outline intact
+    if (peak > 88) {
+      d[i] = 90; d[i + 1] = 180; d[i + 2] = 207; // specular highlight
+    } else {
+      d[i] = 20; d[i + 1] = 107; d[i + 2] = 140; // #146b8c body
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
 export function composeCardFaces(scene: Phaser.Scene, fontFamily: string): void {
   if (!scene.textures.exists('card-blank')) return;
   const blank = scene.textures.get('card-blank').getSourceImage() as HTMLImageElement;
@@ -19,9 +58,10 @@ export function composeCardFaces(scene: Phaser.Scene, fontFamily: string): void 
   for (const suit of SUITS) {
     const pipKey = `suit-${suit}`;
     if (!scene.textures.exists(pipKey)) return;
-    const pip = scene.textures.get(pipKey).getSourceImage() as HTMLImageElement;
-    const dark = suit === 'clubs' || suit === 'spades';
-    const color = suit === 'hearts' ? '#c22a2a' : suit === 'diamonds' ? '#d8701e' : '#2b2b33';
+    const rawPip = scene.textures.get(pipKey).getSourceImage() as HTMLImageElement;
+    const pip: CanvasImageSource = suit === 'clubs' ? tintClubsPip(rawPip) : rawPip;
+    const dark = suit === 'spades';
+    const color = SUIT_INK[suit];
 
     for (let rank = 1; rank <= 13; rank++) {
       const key = `card-${suit}-${rank}`;
@@ -40,17 +80,20 @@ export function composeCardFaces(scene: Phaser.Scene, fontFamily: string): void 
       ctx.beginPath();
       ctx.roundRect(1.5, 1.5, 45, 61, 4);
       ctx.stroke();
-      // rank, top-left, large for 1080p readability
+      // Top-left jumbo index: rank stacked directly over a mini suit pip inside the left 9 world
+      // units (18px in 48x64 space), so every overlapped card at MIN_HAND_GAP exposes both rank
+      // and suit instead of hiding its suit behind the next card.
       ctx.fillStyle = color;
       ctx.font = `24px "${fontFamily}", monospace`;
       ctx.textBaseline = 'top';
       ctx.textAlign = 'left';
       const lbl = rankLabel(rank);
-      ctx.fillText(lbl, 4, 4, rank === 10 ? 24 : 20);
+      ctx.fillText(lbl, 4, 3, rank === 10 ? 22 : 18);
+      ctx.drawImage(pip, 0, 0, rawPip.width, rawPip.height, 4, 25, 11, 11);
       // small pip top-right
-      ctx.drawImage(pip, 0, 0, pip.width, pip.height, 32, 5, 12, 12);
-      // big pip bottom-center
-      ctx.drawImage(pip, 0, 0, pip.width, pip.height, 13, 34, 22, 22);
+      ctx.drawImage(pip, 0, 0, rawPip.width, rawPip.height, 32, 5, 12, 12);
+      // big pip bottom-right-of-centre (clears the stacked left index column)
+      ctx.drawImage(pip, 0, 0, rawPip.width, rawPip.height, 16, 36, 21, 21);
       // court cards get a subtle crown/frame band to distinguish at a glance
       if (rank > 10) {
         ctx.strokeStyle = dark ? '#2b2b3355' : `${color}55`;
