@@ -71,9 +71,13 @@ export class DraftEditor {
     );
   }
 
-  /** Turn-namespaced: committed melds come from earlier turns, so ids never collide. */
+  /** Turn-namespaced, and still checked against the table: online, committed ids were chosen by
+   * other clients, so one may already be sitting on this turn's next id. */
   newMeldId(): string {
-    return `m${this.committed.turn}-${this.meldCounter++}`;
+    let id: string;
+    do id = `m${this.committed.turn}-${this.meldCounter++}`;
+    while (this.melds.some((m) => m.id === id));
+    return id;
   }
 
   /** Place a hand card into a meld (existing id) or a new meld (null). */

@@ -47,40 +47,35 @@ const DEFAULT_MAX_CONNECTIONS_PER_IP = 20;
 const DEFAULT_MAX_ROOM_CREATES_PER_IP = 20;
 const DEFAULT_TRUSTED_PROXY_HOPS = 0;
 
-/** Same, but zero is a meaningful value ("no proxies"), so only negatives and garbage fail. */
-function parseNonNegativeInt(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
+/** Env value must be a whole number of at least `min`, or config load fails naming `name`. */
+function parseInteger(env: NodeJS.ProcessEnv, name: string, fallback: number, min: number): number {
   const raw = env[name];
   if (raw === undefined || raw === '') return fallback;
   const n = Number(raw);
-  if (!Number.isInteger(n) || n < 0) {
-    throw new ConfigError(`invalid ${name}: "${raw}" must be a non-negative integer`);
+  if (!Number.isInteger(n) || n < min) {
+    throw new ConfigError(`invalid ${name}: "${raw}" must be an integer of at least ${min}`);
   }
   return n;
 }
 
-/** Env value must parse to a finite positive number, or config load fails naming `name`. */
-function parsePositiveInt(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
-  const raw = env[name];
-  if (raw === undefined || raw === '') return fallback;
-  const n = Number(raw);
-  if (!Number.isFinite(n) || n <= 0) {
-    throw new ConfigError(`invalid ${name}: "${raw}" must be a finite positive number`);
-  }
-  return n;
-}
+const parsePositiveInt = (env: NodeJS.ProcessEnv, name: string, fallback: number): number =>
+  parseInteger(env, name, fallback, 1);
 
+/** `MEXE_ENV` is this server's own switch, so a value it does not know (`prod`) is refused: read
+ * as development it would drop the production checks without a word. `NODE_ENV` is shared with
+ * the wider toolchain and may legitimately be anything. */
 function parseMode(env: NodeJS.ProcessEnv): Mode {
-  const raw = env.MEXE_ENV ?? env.NODE_ENV;
-  if (raw === 'production') return 'production';
-  return 'development';
+  const raw = env.MEXE_ENV;
+  if (raw && raw !== 'production' && raw !== 'development') {
+    throw new ConfigError(`invalid MEXE_ENV: "${raw}" must be production or development`);
+  }
+  return (raw || env.NODE_ENV) === 'production' ? 'production' : 'development';
 }
 
-function parseLogLevel(env: NodeJS.ProcessEnv, mode: Mode): LogLevel {
+/** Debug only when explicitly requested — the default is 'info' in both modes. */
+function parseLogLevel(env: NodeJS.ProcessEnv): LogLevel {
   const raw = env.LOG_LEVEL;
-  if (raw === 'debug' || raw === 'info' || raw === 'error') return raw;
-  // Debug only when explicitly requested — default is 'info' in both modes.
-  void mode;
-  return 'info';
+  return raw === 'debug' || raw === 'error' ? raw : 'info';
 }
 
 /** Comma-separated origin list, e.g. `https://mexe.example,http://localhost:5173`. Entries are
@@ -132,12 +127,12 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     port: parsePositiveInt(env, 'PORT', DEFAULT_PORT),
     host: env.HOST || DEFAULT_HOST,
     mode,
-    logLevel: parseLogLevel(env, mode),
+    logLevel: parseLogLevel(env),
     maxRooms: parsePositiveInt(env, 'MEXE_MAX_ROOMS', DEFAULT_MAX_ROOMS),
     maxConnections: parsePositiveInt(env, 'MEXE_MAX_CONNECTIONS', DEFAULT_MAX_CONNECTIONS),
     maxConnectionsPerIp: parsePositiveInt(env, 'MEXE_MAX_CONNECTIONS_PER_IP', DEFAULT_MAX_CONNECTIONS_PER_IP),
     maxRoomCreatesPerIp: parsePositiveInt(env, 'MEXE_MAX_ROOM_CREATES_PER_IP', DEFAULT_MAX_ROOM_CREATES_PER_IP),
-    trustedProxyHops: parseNonNegativeInt(env, 'MEXE_TRUSTED_PROXY_HOPS', DEFAULT_TRUSTED_PROXY_HOPS),
+    trustedProxyHops: parseInteger(env, 'MEXE_TRUSTED_PROXY_HOPS', DEFAULT_TRUSTED_PROXY_HOPS, 0),
     disconnectGraceMs: parsePositiveInt(env, 'MEXE_DISCONNECT_GRACE_MS', DEFAULT_DISCONNECT_GRACE_MS),
     idleTimeoutMs: parsePositiveInt(env, 'MEXE_IDLE_TIMEOUT_MS', DEFAULT_IDLE_TIMEOUT_MS),
     testSeed,

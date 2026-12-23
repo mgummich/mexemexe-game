@@ -8,6 +8,7 @@
  * the connection cap, hand privacy, secret-free logs, baseline resource counts); this file adds
  * the bounds and the isolation guarantees that suite does not reach.
  */
+import type { Socket } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { Client, health, quiescedHealth, startServer, stopServer, type Server } from './harness';
@@ -129,6 +130,33 @@ describe('OH room-creation budget behind a trusted proxy', () => {
     expect(await createFrom('2.2.2.2, 198.51.100.9')).toBe('ok');
     expect(await createFrom('3.3.3.3, 198.51.100.9')).toBe('refused');
   }, 30_000);
+});
+
+describe('OH refused sockets stay harmless', () => {
+  const PORT = 8806;
+  let server: Server;
+
+  beforeAll(async () => {
+    server = await startServer(PORT, { MEXE_MAX_CONNECTIONS_PER_IP: '1' });
+  }, 30_000);
+
+  afterAll(() => stopServer(server));
+
+  it('a socket refused at the cap cannot crash the process with a malformed frame', async () => {
+    const held = await Client.open(PORT);
+    // A refused socket finishes its handshake before the server closes it, so a hostile client
+    // still gets to write bytes. Reserved bits set is a protocol error, which `ws` reports as an
+    // 'error' event — and one with no listener would take every room down with it.
+    const refused = new WebSocket(`ws://localhost:${PORT}`);
+    refused.on('error', () => undefined);
+    refused.once('upgrade', (res) => (res.socket as Socket).write(Buffer.from([0xf1, 0x80, 0, 0, 0, 0])));
+    await new Promise<void>((resolve) => refused.once('close', () => resolve()));
+    await new Promise((r) => setTimeout(r, 300));
+    expect((await health(PORT)).ok).toBe(true);
+    held.send({ type: 'ping' });
+    await held.next('pong');
+    held.close();
+  }, 15_000);
 });
 
 describe('OH Origin policy', () => {

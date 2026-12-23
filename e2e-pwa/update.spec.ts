@@ -55,7 +55,7 @@ test('a waiting update shows the banner and only reloads when tapped', async ({ 
 
     // Stand in for a deploy: change the served worker so the browser sees a byte difference
     // and installs it. dist/sw.js is what `npm run preview` serves; restored in finally.
-    fs.writeFileSync(SW_PATH, original.replace(before[0], 'mexe-v-phase23-update-test'));
+    fs.writeFileSync(SW_PATH, original.replace(before[0]!, 'mexe-v-phase23-update-test'));
     await page.evaluate(async () => {
       const reg = await navigator.serviceWorker.getRegistration();
       await reg?.update();

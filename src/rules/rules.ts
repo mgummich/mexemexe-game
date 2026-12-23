@@ -116,15 +116,15 @@ const ACE_MODES: AceMode[] = [
   { high: true, boundsLow: 2, boundsHigh: 14 },
 ];
 
+function hasDuplicateIds(cards: readonly Card[]): boolean {
+  return new Set(cards.map((c) => c.id)).size !== cards.length;
+}
+
 /**
  * Run analysis: 3+ cards, same suit, consecutive values in exactly one ace mode (low: A=1,
  * high: A=14 — never both in the same run, so Q-K-A-2-3 always fails). At most 1 joker per meld;
  * it fills whatever window slot the naturals don't cover.
  */
-function hasDuplicateIds(cards: readonly Card[]): boolean {
-  return new Set(cards.map((c) => c.id)).size !== cards.length;
-}
-
 function analyzeRun(cards: readonly Card[]): MeldAnalysis {
   if (hasDuplicateIds(cards)) return { valid: false, reason: 'reason.duplicateCard' };
   if (cards.length < 3) return { valid: false, reason: 'reason.meldTooSmall' };
@@ -259,17 +259,6 @@ function countIds(cards: readonly Card[]): Map<string, number> {
 }
 
 /**
- * Gate for FEITO. Checks, in order:
- *  - no duplicate card ids in draft
- *  - every draft card comes from committed table or active player's hand (no foreign cards)
- *  - every committed table card is still on the draft table (no return to hand)
- *  - at least one card added from hand
- *  - all draft melds valid
- *
- * `invalidMeldReasons`, when given, is reused instead of recomputed — pass the caller's own
- * `getInvalidMeldReasons(draft.melds)` result to avoid analyzing every meld twice.
- */
-/**
  * Rehydrate a draft from card *ids* against the state the turn is being played on. Only the
  * committed table and the acting player's own hand are eligible, so an opponent-hand or draw-pile
  * id is refused here rather than downstream: `null` means "that id is not a card this player can
@@ -301,6 +290,17 @@ export function draftFromCardIds(
   return { melds: draftMelds, handCardsPlayed: [] };
 }
 
+/**
+ * Gate for FEITO. Checks, in order:
+ *  - no duplicate card ids in draft
+ *  - every draft card comes from committed table or active player's hand (no foreign cards)
+ *  - every committed table card is still on the draft table (no return to hand)
+ *  - at least one card added from hand
+ *  - all draft melds valid
+ *
+ * `invalidMeldReasons`, when given, is reused instead of recomputed — pass the caller's own
+ * `getInvalidMeldReasons(draft.melds)` result to avoid analyzing every meld twice.
+ */
 export function canConfirmTurn(state: GameState, draft: DraftState, invalidMeldReasons?: MeldReason[]): ConfirmResult {
   const reasons: ReasonCode[] = [];
   const draftCards = draft.melds.flatMap((m) => m.cards);

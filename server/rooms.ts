@@ -22,11 +22,12 @@ import {
   IDLE_CLOCK, assistStateFor, borrowTime, enterLastBreath, expired, grantBonus, msLeft, startTurn,
   useFreeze, usePanic, type AssistState, type TurnClock,
 } from '../src/game-state/timing';
+import { displayName } from './display-name';
 import { assistsOf, chargeSeat, creditSeat, isTimeAttack, turnBudgetMs } from './speed-rules';
 import { DEFAULT_RULES, RulesError } from '../src/rules/types';
 import {
   buildView, DEFAULT_ROOM_SETTINGS, DEFAULT_ROOM_VISIBILITY, MAX_ACTIVITY, MAX_MATCH_HISTORY,
-  MAX_NAME_LENGTH, MAX_ROOM_LISTINGS, MAX_SEATS, normalizeRoomSettings, REACTION_COOLDOWN_MS, ROOM_CODE_LENGTH,
+  MAX_ROOM_LISTINGS, MAX_SEATS, normalizeRoomSettings, REACTION_COOLDOWN_MS, ROOM_CODE_LENGTH,
   TIMER_PRESETS,
   type ActivityEvent, type ActivityKind, type GameView, type MatchSummary, type PartyState,
   type ReactionId, type RoomListing, type RoomPlayerSummary, type RoomSettings, type RoomVisibility,
@@ -204,38 +205,17 @@ type TurnResult =
   | { ok: true; gameOver: boolean }
   | { ok: false; reasons: ReasonCode[] };
 
-/** Field-by-field equality for a room's fairness terms. Every field of RoomSettings changes what
- * a turn is worth, so any difference is a real change (see setRoomSettings / ON-09). */
-function sameSettings(a: RoomSettings, b: RoomSettings): boolean {
-  return (
-    a.timerMode === b.timerMode &&
-    a.turnMs === b.turnMs &&
-    a.mexeBonusMs === b.mexeBonusMs &&
-    a.warnMs === b.warnMs &&
-    a.reconnectGraceMs === b.reconnectGraceMs &&
-    a.missedTurnLimit === b.missedTurnLimit
-  );
+/** Gone longer than the room's own grace. Not the deployment default, which only seeds a fresh
+ * room: a matchmade one runs casual's 60s against 30s, and would lose seats it promised to hold. */
+function pastGrace(room: RoomInternal, s: Seat, t: number): boolean {
+  return !s.connected && s.disconnectedAt !== null && t - s.disconnectedAt > room.settings.reconnectGraceMs;
 }
 
-/**
- * The same shape the client's input sanitizer accepts: letters, digits and single spaces.
- * Duplicated on the server because a hostile client can skip the client entirely; control
- * characters, bidi overrides, zero-width joiners and markup have no place in a seat row
- * (THREAT_MODEL.md TM-20). NFC first, so a combining sequence is composed before it is measured
- * and cut. Empty after sanitizing falls back to the seat's own label.
- */
-function displayName(name: string, seat: number): string {
-  // Code points, not UTF-16 units: an astral letter must not be cut into a lone surrogate.
-  const sanitized = Array.from(
-    name
-      .normalize('NFC')
-      .replace(/[^\p{L}\p{N} ]/gu, '')
-      .replace(/\s+/g, ' ')
-      .trim(),
-  )
-    .slice(0, MAX_NAME_LENGTH)
-    .join('');
-  return sanitized || `Player ${seat + 1}`;
+/** Equality over a room's fairness terms. Every field of RoomSettings changes what a turn is
+ * worth, so any difference is a real change (see setRoomSettings / ON-09) — which is why this
+ * walks the keys: a hand-written list silently misses the next field added. */
+function sameSettings(a: RoomSettings, b: RoomSettings): boolean {
+  return (Object.keys(b) as (keyof RoomSettings)[]).every((key) => a[key] === b[key]);
 }
 
 /** A seat as it starts life, however it was filled. One place, so a newcomer taking a vacated
@@ -834,8 +814,7 @@ export class RoomManager {
       if (!active) continue;
       if (!room.seats.some((s) => s !== null && s.connected)) continue;
 
-      const absentTooLong =
-        !active.connected && active.disconnectedAt !== null && t - active.disconnectedAt > room.settings.reconnectGraceMs;
+      const absentTooLong = pastGrace(room, active, t);
       const timedOut = expired(room.clock, t);
       if (!absentTooLong && !timedOut) continue;
 
@@ -1056,23 +1035,36 @@ export class RoomManager {
     const t = this.now();
     const removed: string[] = [];
     for (const [code, room] of this.rooms) {
-      const hasAnySeat = room.seats.some((s) => s !== null);
-      // The room's own window, not the deployment default: `disconnectGraceMs` only seeds a fresh
-      // room's settings (createRoom), after which a preset or a custom screen may have widened it.
-      // Reaping on the default would delete a room inside the grace it promised its players —
-      // every matchmade room runs the casual preset's 60s against a 30s default.
-      const grace = room.settings.reconnectGraceMs;
-      const allGone = room.seats.every(
-        (s) => s === null || (!s.connected && s.disconnectedAt !== null && t - s.disconnectedAt > grace),
-      );
+      const allGone = room.seats.every((s) => s === null || pastGrace(room, s, t));
       const anyConnected = room.seats.some((s) => s !== null && s.connected);
       const idleBackstop = !anyConnected && t - room.lastActivityAt > this.idleTimeoutMs;
-      if (!hasAnySeat || allGone || idleBackstop) {
+      if (allGone || idleBackstop) {
         this.rooms.delete(code);
         removed.push(code);
       }
     }
     return removed;
+  }
+
+  /**
+   * Free every lobby seat whose player has been gone past the room's reconnect grace, and return
+   * the rooms that changed. An absent seat can never press Ready, so holding it forever would keep
+   * the players who stayed from ever starting — and if it was the host's, from changing anything.
+   *
+   * Only while someone is connected: an empty room is `sweep`'s to delete whole. Only in the
+   * lobby: mid-match an absent seat has its turns played for it instead (advanceStalledTurns).
+   */
+  vacateAbsentSeats(): string[] {
+    const t = this.now();
+    const changed: string[] = [];
+    for (const [code, room] of this.rooms) {
+      if (room.state || !room.seats.some((s) => s?.connected)) continue;
+      const gone = room.seats.filter((s) => s !== null && pastGrace(room, s, t));
+      // An ordinary leave, so the feed line and the host transfer are the ones a leave has.
+      for (const s of gone) this.leaveRoom(code, s!.seat);
+      if (gone.length > 0) changed.push(code);
+    }
+    return changed;
   }
 
   private summarize(room: RoomInternal): RoomPlayerSummary[] {

@@ -3,7 +3,7 @@
 // no external deps. Canvas and PNG encoder come from ./png.mjs. Palette
 // sampled from the existing PixelLab assets so new pieces sit in the same
 // colour world.
-import { canvas, set, get, rect, write } from './png.mjs';
+import { canvas, set, rect, write } from './png.mjs';
 
 // ---------- deterministic RNG (LCG, seeded) ----------
 function makeRng(seed) {

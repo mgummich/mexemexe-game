@@ -3242,6 +3242,30 @@ test('blitz-clock: a local Blitz turn shows the clock and times itself out', asy
   });
 });
 
+// The page clock is jumped rather than waited out: the scene's deadlines are Date.now() instants,
+// and a 90s survival clock is not something a suite should sit through.
+const jumpClock = (p: Page, ms: number): Promise<void> =>
+  p.evaluate((by) => {
+    const real = Date.now.bind(Date);
+    Date.now = () => real() + by;
+  }, ms);
+
+test('tempo-clock-out: a Tempo clock that reaches zero ends the match', async ({ page }) => {
+  await capture(page, '/?seed=77&showcase=mexe&blitz=tempo', 'tempo-clock-out', async (p) => {
+    await p.waitForFunction(() => window.__MEXE__.scene === 'game' && window.__MEXE__.mexe !== null && !window.__MEXE__.dealing);
+    await jumpClock(p, 10 * 60_000);
+    await p.waitForFunction(() => window.__MEXE__.scene === 'win', undefined, { timeout: 10_000 });
+  });
+});
+
+test('blitz-last-breath: a local match says why the clock came back', async ({ page }) => {
+  await capture(page, '/?seed=77&showcase=mexe&blitz=easy&panic=0&breath=1', 'blitz-last-breath', async (p) => {
+    await p.waitForFunction(() => window.__MEXE__.scene === 'game' && window.__MEXE__.mexe !== null && !window.__MEXE__.dealing);
+    await jumpClock(p, 60_000);
+    await p.waitForTimeout(600); // one 250ms clock tick, then the notice it raises
+  });
+});
+
 // Phase 8 of the Speed Modes roadmap: the Blitz difficulty row. Captured at four seats and on
 // Custom, which is the tallest the panel ever gets — the row above PLAY is where a new control
 // collides first.

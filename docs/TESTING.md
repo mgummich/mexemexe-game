@@ -1228,7 +1228,7 @@ conserved id set), not a snapshot of everything the call returned.
 | Domain | deadlines, race rule, Mexe bonus, personal clock + increment, Panic, Last Breath, Freeze, Time Debt, Rhythm (both folds), Adrenaline ramp, Tempo gain/spend, Heat/Overheat, presets | `tests/timing.test.ts`, `tests/turn-clock.test.ts` |
 | Wire | Speed presets, assist opt-outs, custom Time Attack bounds, protocol version | `tests/net/room-settings.test.ts`, `tests/viewToState.test.ts` |
 | Server | budget from the seat's own clock, charge + increment, flagged clock ends the match, Last Breath then borrow, panic once and active-seat-only, rematch resets clocks/panic/debt, Freeze credit | `tests/server/timer.test.ts` |
-| Browser, single client | Blitz clock renders and times its own turn out; the Tempo HUD (Clock/Tempo/Heat + three powers); the setup difficulty row at four seats | `e2e/screenshot.spec.ts` (`blitz-clock`, `tempo-hud`, `setup-blitz`) |
+| Browser, single client | Blitz clock renders and times its own turn out; Last Breath is announced in a local match; a Tempo clock at zero ends the match; the Tempo HUD (Clock/Tempo/Heat + three powers); the setup difficulty row at four seats | `e2e/screenshot.spec.ts` (`blitz-clock`, `blitz-last-breath`, `tempo-clock-out`, `tempo-hud`, `setup-blitz`) |
 | Browser, multi client | two clients agree on both personal clocks; a double-pressed Panic lands once and is visible on the other seat | `e2e-multiplayer/multiplayer.spec.ts` (`time attack @race`) |
 | Regression | untimed local play and the Casual/Fast rooms behave exactly as before | the existing suites, unchanged |
 

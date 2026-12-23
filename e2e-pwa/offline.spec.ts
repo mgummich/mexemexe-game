@@ -120,7 +120,7 @@ test('first online load registers the service worker and fills the cache', async
 async function cachedPaths(): Promise<string[]> {
   return page.evaluate(async () => {
     const names = await caches.keys();
-    const cache = await caches.open(names[0]);
+    const cache = await caches.open(names[0]!);
     const requests = await cache.keys();
     return requests.map((r) => new URL(r.url).pathname);
   });
@@ -134,7 +134,7 @@ test('runtime cache-first captured the full offline set from BootScene\'s first 
   await page.waitForFunction(
     async () => {
       const names = await caches.keys();
-      const cache = await caches.open(names[0]);
+      const cache = await caches.open(names[0]!);
       const requests = await cache.keys();
       const paths = requests.map((r) => new URL(r.url).pathname);
       return paths.some((p) => p.includes('/assets/tables/')) && paths.some((p) => p.includes('/assets/cards/'));

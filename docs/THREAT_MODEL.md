@@ -54,7 +54,7 @@ Priorities use the repo's own scale ([ARCHITECTURE_AUDIT.md](ARCHITECTURE_AUDIT.
 
 | ID | Threat | Boundary | P | Status | Mitigation and owner |
 |---|---|---|---|---|---|
-| TM-01 | A client sends a malformed, oversized or hostile frame | wire | P0 | mitigated | `parseClientMessage` validates shape, size and version before anything else; handlers are wrapped so a throw becomes a rejection. `tests/net/parse-client-message.test.ts`, `tests/server/*` |
+| TM-01 | A client sends a malformed, oversized or hostile frame | wire | P0 | mitigated | `parseClientMessage` validates shape, size and version before anything else; handlers are wrapped so a throw becomes a rejection. Every socket gets its `error` listener before it can be refused, so a frame `ws` itself rejects cannot end the process, and a socket the server has closed is no longer served. `tests/net/parse-client-message.test.ts`, `tests/server/*` |
 | TM-02 | A client plays out of turn, plays a card it does not hold, or forges a card id | wire → rules | P0 | mitigated | seat and turn checks in `RoomManager`; card **ids** are rehydrated against server state; legality is `src/rules` and only there |
 | TM-03 | A client learns an opponent's hand | server → client | P0 | mitigated | the server sends a redacted `GameView` (placeholder cards); `tests/property/protocol.property.test.ts` proves it over generated states; `verify:multiplayer` asserts hand privacy on real clients |
 | TM-04 | Someone steals a seat | token | P0 | mitigated | the token is `randomUUID` from `node:crypto`, lives in `sessionStorage` paired with its endpoint, is never in `localStorage`, and exactly one transport may hold a seat — a reconnect evicts the previous one |

@@ -93,6 +93,7 @@ describe('parseClientMessage — a malformed payload is refused, per type', () =
     ['reconnect with a non-string token', { type: 'reconnect', token: 7 }],
     ['draw_end_turn with a negative rev', { type: 'draw_end_turn', rev: -1 }],
     ['draw_end_turn with a fractional rev', { type: 'draw_end_turn', rev: 1.5 }],
+    ['submit_turn with two melds sharing an id', { type: 'submit_turn', rev: 0, melds: [{ id: 'm', cardIds: ['a'] }, { id: 'm', cardIds: ['b'] }] }],
     ['submit_turn with a meld that is not an object', { type: 'submit_turn', rev: 0, melds: ['nope'] }],
     ['submit_turn with a meld id that is not a string', { type: 'submit_turn', rev: 0, melds: [{ id: 7, cardIds: [] }] }],
     ['submit_turn with a card id that is not a string', { type: 'submit_turn', rev: 0, melds: [{ id: 'm', cardIds: [7] }] }],

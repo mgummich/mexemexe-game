@@ -4,6 +4,47 @@ All notable changes to MEXEMEXE!. Entries below are historical and are kept as
 written: some name phase audits and status files that have since been deleted,
 and those remain readable in git history.
 
+## Unreleased — Whole-repository audit
+
+### Fixed
+
+- **One refused socket could end the server.** A connection turned away by a ban or a cap was
+  closed before its `error` listener was attached, so a malformed frame sent during the close was
+  an unhandled event: the process exited and every room went with it. The listener now comes
+  first, and frames from a socket the server has already closed are no longer processed.
+- **A token could put one session in two places.** `reconnect` let a seated socket take over a
+  queue entry, and a searching socket keep its old entry when it resumed another one or a seat.
+  The first left a seat marked connected with nobody behind it, in a room no sweep would reclaim;
+  the second seated an absent player in a stranger's match. A seated claim is now refused and an
+  abandoned search is cancelled.
+- **A player who vanished from a lobby blocked it for good.** Their seat could never be ready, so
+  nobody could start, and an absent host left the room without one. A lobby seat disconnected past
+  the reconnect grace is now freed and host authority passes to the next player.
+- **Hosts could change clock and assist terms without clearing ready.** The settings comparison
+  still listed the six original fields, so personal clocks, Panic, Last Breath, Freeze and Time
+  Debt slipped past ON-09. It now compares every field.
+- **A Tempo clock at zero did nothing.** The timeout was gated on Blitz's own budget, so the
+  survival mode could not be lost. Reaching zero now spends Last Breath or ends the match, the
+  clock waits for the deal and stops under the pause menu, and Freeze and Recover no longer refund
+  the time the turn had already used.
+- **Local timed matches never showed their notices.** Last Breath, Panic and Tempo messages were
+  written to a strip that was only built online. Notices also own their timer now, so an old one
+  cannot wipe a newer one.
+- **Two melds could share an id.** The wire parser refuses duplicates and the editor skips an id
+  already on the table, so a hostile client cannot steer an opponent's cards into the wrong meld.
+- **The server image logged `build: unknown`.** The bundle sat beside `package.json` instead of
+  one folder below it.
+- **Moderate advisory in a development dependency.** `semver` 7.8.6 (GHSA-rfgr-cjwv-66j6).
+
+### Changed
+
+- **The web image serves gzip.** nginx compresses nothing by default, so the JS went out at about
+  four times its budgeted size.
+- **Unknown `MEXE_ENV` values stop startup.** `MEXE_ENV=prod` used to run without the production
+  checks. Numeric variables must now be whole numbers.
+- **Lint and type checking cover `scripts`, `e2e-cross` and `e2e-pwa`,** and coverage counts all of
+  `src/net`.
+
 ## Unreleased — Stored data and wire hardening
 
 ### Fixed

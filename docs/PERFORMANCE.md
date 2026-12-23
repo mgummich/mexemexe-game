@@ -39,7 +39,7 @@ a regression trips the budget before a player notices it.
 | "the opponent isn't hanging" | one AI decision, expert, dense table | 36 ms / 22 924 trials | ~150 ms derived (4×) | **≤ 120 000 trials** (`SEARCH_BUDGET_TRIALS`) | deterministic work, not a clock: the budget is trials so the same seed gives the same move on any device (INV-A5) |
 | "my move landed" | per-turn wire payload (`state_sync`) | 1.2 kB | same | **≤ 8 kB** | measured on a two-player match start (1.1 kB) and the following turn (1.2 kB); the ceiling leaves room for a four-seat, 44-meld table |
 | "it doesn't eat my phone" | JS heap after boot | ~17 MB | — | **≤ 80 MB**, and no upward drift across repeated matches | drift, not the absolute number, is the leak signal — Phase 77 owns measuring it |
-| "the download was reasonable" | first-load wire bytes, cold cache | 432 kB | same | **≤ 1.5 MB** excluding music | `phaser` 347 kB gzip + `index` 84 kB gzip dominate; art (380 kB on disk) and sfx (400 kB) are served compressed and cached on first use. Was 1618 kB until Phase 76 stopped preloading a music track |
+| "the download was reasonable" | first-load wire bytes, cold cache | 432 kB | same | **≤ 1.5 MB** excluding music | `phaser` 347 kB gzip + `index` 84 kB gzip dominate (served gzipped by `nginx.conf`; another static host must compress too); art (380 kB on disk) and sfx (400 kB) are served compressed and cached on first use. Was 1618 kB until Phase 76 stopped preloading a music track |
 | — | streamed music | 13 MB | same | **not budgeted, never precached** | it is excluded from the service-worker cache on purpose ([PWA_OFFLINE.md](PWA_OFFLINE.md)) |
 
 ## Profiling findings (Phase 76)
