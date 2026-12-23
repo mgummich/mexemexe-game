@@ -69,7 +69,7 @@ services:
   # a single-host deployment can read /metrics and /health directly and needs neither container.
   prometheus:
     profiles: ["monitoring"]
-    image: prom/prometheus:v3.1.0
+    image: prom/prometheus:v3.17.0
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       # 30 days: long enough to compare this week against last month, short enough that nothing
@@ -93,7 +93,7 @@ services:
 
   grafana:
     profiles: ["monitoring"]
-    image: grafana/grafana:11.5.1
+    image: grafana/grafana:13.4.1
     environment:
       # Anonymous viewing is off; set a real password before exposing this beyond localhost.
       # Read from a git-ignored file rather than an env default, so there is no `admin`

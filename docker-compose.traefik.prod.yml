@@ -16,7 +16,7 @@
 # or path means building the web image yourself; see docs/SELF_HOSTING.md.
 services:
   traefik:
-    image: traefik:v3.3
+    image: traefik:v3.8
     command:
       - --providers.docker=true
       # Nothing is exposed unless it says traefik.enable=true.
