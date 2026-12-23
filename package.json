@@ -33,25 +33,24 @@
     "release": "node scripts/release.mjs"
   },
   "dependencies": {
-    "phaser": "^4.2.1",
-    "ws": "^8.23.1"
+    "phaser": "^4.3.0",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.1",
-    "@stryker-mutator/core": "^10.1.1",
-    "@types/node": "^26.6.11",
+    "@playwright/test": "^1.66.1",
+    "@stryker-mutator/core": "^10.2.0",
+    "@types/node": "^26.6.12",
     "@types/ws": "^8.18.2",
     "@vitest/coverage-v8": "^5.1.2",
-    "eslint": "^10.16.0",
-    "tsx": "^4.23.15",
+    "eslint": "^10.17.0",
+    "tsx": "^4.23.16",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.74.0",
-    "vite": "^8.4.0",
+    "typescript-eslint": "^8.77.0",
+    "vite": "^8.4.5",
     "vitest": "^5.1.1"
   },
   "allowScripts": {
-    "esbuild@0.25.12": true,
-    "esbuild@0.21.5": true
+    "esbuild@0.28.2": true
   },
   "overrides": {
     "qs": "^6.16.1",
