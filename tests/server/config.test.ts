@@ -35,6 +35,17 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ PORT: 'nope' })).toThrow(/PORT/);
   });
 
+  it('rejects a fractional value where only a whole number means anything', () => {
+    expect(() => loadConfig({ PORT: '80.5' })).toThrow(/PORT/);
+  });
+
+  it('refuses an unknown MEXE_ENV instead of quietly running without production checks', () => {
+    expect(() => loadConfig({ MEXE_ENV: 'prod' })).toThrow(/MEXE_ENV/);
+    expect(loadConfig({ MEXE_ENV: 'development' }).mode).toBe('development');
+    // NODE_ENV belongs to the wider toolchain (vitest sets `test`), so it stays lenient.
+    expect(loadConfig({ NODE_ENV: 'test' }).mode).toBe('development');
+  });
+
   it('rejects a negative PORT', () => {
     expect(() => loadConfig({ PORT: '-1' })).toThrow(/PORT/);
   });

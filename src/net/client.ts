@@ -502,16 +502,19 @@ export class NetClient {
     this.sendRaw({ v: PROTOCOL_VERSION, type: 'list_rooms', reqId: this.nextReqId() });
   }
 
-  /** Claim this turn's one-off Mexe extension. Safe to call more than once: the server grants it
-   * at most once per turn and answers a repeat with nothing. */
+  /** Ask to stop this seat's personal clock (Time Attack). The server owns the budget: a refused
+   * press is a no-op, and a granted one arrives as the next `state_sync`. */
   useFreeze(): void {
     this.sendRaw({ v: PROTOCOL_VERSION, type: 'use_freeze', reqId: this.nextReqId() });
   }
 
+  /** Ask for the Panic Button's emergency extension. Same contract as `useFreeze`. */
   usePanic(): void {
     this.sendRaw({ v: PROTOCOL_VERSION, type: 'use_panic', reqId: this.nextReqId() });
   }
 
+  /** Claim this turn's one-off Mexe extension. Safe to call more than once: the server grants it
+   * at most once per turn and answers a repeat with nothing. */
   mexeStarted(): void {
     this.sendRaw({ v: PROTOCOL_VERSION, type: 'mexe_started', reqId: this.nextReqId() });
   }

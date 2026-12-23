@@ -519,7 +519,7 @@ export class RearrangerAi implements AiPlayer {
    * deterministic work bound, an explicit decision input rather than a hidden constant — the
    * default is the shipped one and only tests ask for a smaller search. */
   constructor(
-    private readonly holdJokers = false,
+    holdJokers = false,
     wide = false,
     private readonly budgetTrials = SEARCH_BUDGET_TRIALS,
   ) {

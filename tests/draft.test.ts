@@ -11,6 +11,15 @@ describe('DraftEditor', () => {
     expect(r.ok).toBe(false);
   });
 
+  it('never reuses an id already on the table, even one an opponent chose in advance', () => {
+    const s = state();
+    // Meld ids come off the wire online, so an opponent can claim this turn's first id early.
+    const ed = new DraftEditor({ ...s, table: [{ ...s.table[0]!, id: `m${s.turn}-0` }] });
+    ed.playHandCard('hearts-2-d0', null);
+    const ids = ed.getDraft().melds.map((m) => m.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
   it('play hand card to extend run then confirm ok', () => {
     const ed = new DraftEditor(state());
     ed.playHandCard('hearts-2-d0', 't1', 0);

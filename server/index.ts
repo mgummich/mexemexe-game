@@ -220,8 +220,8 @@ function releaseQueueSocket(conn: ConnState, ws: WebSocket): void {
  * nothing attached. That room is then invisible to the sweep, the idle backstop and the stalled-
  * turn check, so anyone else in it is stranded on it for the life of the process.
  *
- * Dropping the search (rather than refusing the join) is the same precedence `reconnect` already
- * applies: the seat this session actually holds wins over the one it was hoping for. Safe to do
+ * Dropping the search (rather than refusing the join) is one precedence everywhere, `reconnect`
+ * included: what this session actually holds wins over what it was hoping for. Safe to do
  * in the same synchronous handler as the seating, since nothing can run between them.
  */
 function leaveQueueForSeat(ws: WebSocket, conn: ConnState): void {
@@ -548,6 +548,13 @@ function handleMessage(ws: WebSocket, conn: ConnState, msg: ClientMessage): void
         // matched player can never be put back in the queue.
         const entry = queue.get(msg.token);
         if (entry) {
+          // Same rule as `join_queue`: a seated player is committed, and matching them from here
+          // would leave the old seat marked connected with nothing attached to it.
+          if (conn.code !== null) {
+            sendError(ws, 'already_in_match', 'already seated in a room', msg.reqId);
+            return;
+          }
+          if (conn.queueToken !== msg.token) leaveQueueForSeat(ws, conn);
           const previous = queueSockets.get(msg.token);
           // Exactly one connection may speak for an entry (S4's rule, for the queue): whatever
           // socket held it loses it here, so a stale transport cannot cancel or re-claim it.
@@ -564,7 +571,7 @@ function handleMessage(ws: WebSocket, conn: ConnState, msg: ClientMessage): void
         return;
       }
       // Seated: whatever this socket was searching for, the room it already holds wins.
-      releaseQueueSocket(conn, ws);
+      leaveQueueForSeat(ws, conn);
       counters.reconnectsTotal++;
       // The seat this socket held before the hop, if any. `moveSocket` below detaches the socket
       // from it, but only the room manager can mark the seat absent — without this the old seat
@@ -741,6 +748,12 @@ const wss = new WebSocketServer({
 const alive = new Set<WebSocket>();
 
 wss.on('connection', (ws: WebSocket, req) => {
+  // First, before any path can return: a refused socket still parses frames until its close
+  // completes, and a malformed one raises 'error' — which, unheard, would end the process.
+  ws.on('error', (err) => {
+    counters.socketErrorsTotal++;
+    log.error('socket_error', errorFields(err, config.mode));
+  });
   // Behind a configured number of trusted proxies the peer address is the proxy's, and every
   // per-source budget would collapse onto it; with none configured X-Forwarded-For is ignored.
   const xff = req.headers['x-forwarded-for'];
@@ -770,6 +783,9 @@ wss.on('connection', (ws: WebSocket, req) => {
   ws.on('pong', () => alive.add(ws));
 
   ws.on('message', (data) => {
+    // Frames already in flight when this server closed the socket (flood, code guessing) are not
+    // served: the close is the refusal, not a hint.
+    if (ws.readyState !== ws.OPEN) return;
     try {
       // Crude flood guard (S5): a looping/hostile client gets disconnected rather than
       // allowed to exhaust the process. Not a real rate limiter.
@@ -817,16 +833,12 @@ wss.on('connection', (ws: WebSocket, req) => {
     else connectionsByIp.delete(ip);
     alive.delete(ws);
   });
-
-  ws.on('error', (err) => {
-    counters.socketErrorsTotal++;
-    log.error('socket_error', errorFields(err, config.mode));
-  });
 });
 
 const sweepTimer = setInterval(() => {
   // Reaped rooms must not leave their sockets stuck forever on a dead code (S1).
   for (const code of rooms.sweep()) closeRoom(code, 'room closed: timed out');
+  for (const code of rooms.vacateAbsentSeats()) broadcastRoomState(code);
   for (const entry of queue.expire(Date.now())) {
     counters.queueTimeoutsTotal++;
     const sock = queueSockets.get(entry.token);

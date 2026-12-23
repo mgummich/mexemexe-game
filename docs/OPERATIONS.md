@@ -19,15 +19,15 @@ deployed, or unreachable, everything except online rooms still works.
 
 ### Server (runtime)
 
-All are read once at startup by `server/config.ts`. Every numeric variable must parse to a
-finite positive number; anything else fails startup with a message naming the variable,
+All are read once at startup by `server/config.ts`. Every numeric variable must be a
+positive whole number (`MEXE_TRUSTED_PROXY_HOPS` may be `0`); anything else fails startup with a message naming the variable,
 rather than silently falling back to a default.
 
 | Variable                   | Default     | Meaning                                                     |
 | -------------------------- | ----------- | ----------------------------------------------------------- |
 | `PORT`                     | `8787`      | TCP port to listen on.                                       |
 | `HOST`                     | `0.0.0.0`   | Bind address. `127.0.0.1` to accept only proxied traffic.    |
-| `MEXE_ENV` / `NODE_ENV`    | development | `production` enables production checks. `MEXE_ENV` wins.     |
+| `MEXE_ENV` / `NODE_ENV`    | development | `production` enables production checks. `MEXE_ENV` wins, and accepts only `production` or `development`: a typo stops startup. |
 | `LOG_LEVEL`                | `info`      | `debug` \| `info` \| `error`. `debug` only when set explicitly. |
 | `MEXE_MAX_ROOMS`           | `500`       | Room capacity. Beyond it, room creation is refused cleanly.  |
 | `MEXE_MAX_CONNECTIONS`     | `2000`      | Global WebSocket admission cap. Beyond it, new sockets are closed with `capacity`. |

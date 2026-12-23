@@ -356,7 +356,10 @@ export class GameScene extends Phaser.Scene {
    * false first (the normal case). */
   private onlinePendingTimer: Phaser.Time.TimerEvent | null = null;
   private onlineStatusDot: Phaser.GameObjects.Arc | null = null;
+  /** The one-line notice strip: connection news online, Blitz/Tempo news in a local timed match. */
   private onlineNoticeText: Phaser.GameObjects.Text | null = null;
+  /** Clears (or follows up) the current notice; replaced with it, so it never touches a newer one. */
+  private noticeTimer: Phaser.Time.TimerEvent | null = null;
   private onlineTimerText: Phaser.GameObjects.Text | null = null;
   /** Local wall-clock instant the server's remaining time maps to, re-anchored on every
    * state_sync. Online it is display only — the client counting to zero does nothing; the server
@@ -482,6 +485,11 @@ export class GameScene extends Phaser.Scene {
     this.activeEmotes.clear();
     this.guardTimer?.remove();
     this.guardTimer = null;
+    // Built only for online and timed matches, so an untimed one must not inherit destroyed objects.
+    this.noticeTimer?.remove();
+    this.noticeTimer = null;
+    this.onlineNoticeText = null;
+    this.onlineTimerText = null;
     this.resetZoomPan();
     // Timing state is per match, and a reused scene instance would otherwise carry the previous
     // match's clock and streak into a rematch (ARCH-018).
@@ -712,9 +720,9 @@ export class GameScene extends Phaser.Scene {
     const dealUntil = this.ui.presentingUntil;
     debugApi.dealing = dealMs > 0;
     if (dealMs > 0) {
-      // The first turn's Blitz clock starts when the cards land, not while they are still in the
+      // The first turn's local clock starts when the cards land, not while they are still in the
       // air: a seven-second turn cannot spend its first second on an animation.
-      if (this.blitzMs > 0 && this.turnDeadlineAt !== null) this.turnDeadlineAt = Date.now() + dealMs + this.blitzMs;
+      if (this.locallyTimed() && this.turnDeadlineAt !== null) this.turnDeadlineAt = Date.now() + dealMs + this.turnBudgetMs;
       this.time.delayedCall(dealMs, () => {
         this.announceTurn();
         debugApi.dealing = false;
@@ -833,8 +841,7 @@ export class GameScene extends Phaser.Scene {
     else this.noteOpponentMove(before, this.state(), result.actingSeat);
     if (result.draftDropped) this.setOnlineNotice(t('online.draftDropped'));
     else if (result.mexeBonusMs !== null) {
-      this.setOnlineNotice(t('online.mexeBonusGranted', { s: Math.round(result.mexeBonusMs / 1000) }));
-      this.time.delayedCall(4000, () => this.setOnlineNotice(''));
+      this.setOnlineNotice(t('online.mexeBonusGranted', { s: Math.round(result.mexeBonusMs / 1000) }), 4000);
     }
     if (result.playing) this.onTurnStart();
   }
@@ -936,8 +943,8 @@ export class GameScene extends Phaser.Scene {
       name
         ? t(disconnected ? 'online.playerDisconnected' : 'online.playerReconnected', { name })
         : t(disconnected ? 'online.opponentDisconnected' : 'online.opponentReconnected'),
+      disconnected ? 0 : 3000,
     );
-    if (!disconnected) this.time.delayedCall(3000, () => this.setOnlineNotice(''));
   }
 
   /** Corner connection dot +, on an unexpected close, one C1 reconnect attempt ("reconnecting..."),
@@ -1714,7 +1721,7 @@ export class GameScene extends Phaser.Scene {
     // Rebuilt with the rest of the static UI: buildStaticUi re-runs on every orientation flip, and
     // a Tempo row left behind would sit at the previous layout's coordinates (D6).
     if (this.tempoClockMs > 0) this.renderTempoButtons();
-    if (this.online || this.blitzMs > 0 || this.tempoClockMs > 0) {
+    if (this.online || this.locallyTimed()) {
       const slot = this.online ? this.r.onlineTimer : this.r.speedClock;
       this.onlineTimerText = label(this, slot.x, slot.y, '', this.online ? 8 : 10, TEXT.muted)
         .setOrigin(0, 0.5)
@@ -1734,17 +1741,9 @@ export class GameScene extends Phaser.Scene {
       // one, one extra 250ms loop per flip.
       this.onlineTimerEvent?.remove();
       this.onlineTimerEvent = this.time.addEvent({ delay: 250, loop: true, callback: () => this.updateTurnTimer() });
-    }
-
-    if (this.online) {
-      // small corner connection indicator — never a modal
-      this.onlineStatusDot = this.add.circle(this.r.onlineDot.x, this.r.onlineDot.y, 3, STATE_FILL.success).setDepth(600);
-      // named, not just a colored dot: a local/AI/tutorial match never shows this, so its mere
-      // presence — not just its color — is the "you are online" tell (task: never ambiguous).
-      const onlineLabel = label(this, this.r.onlineDot.x + 10, this.r.onlineDot.y, t('game.onlineBadge'), 6, TEXT.dim).setOrigin(0, 0.5).setDepth(600);
       // Backing strip, not bare text: the notice sits over baked-in table props (napkin, mug) and
       // the longer connection sentences were unreadable against them. Hidden entirely while empty,
-      // so the strip never shows as a stray blob (see setOnlineNotice).
+      // so the strip never shows as a stray blob (see paintNotice).
       this.onlineNoticeText = this.add
         .text(this.r.onlineNotice.x, this.r.onlineNotice.y, '', {
           // TEXT.accent, not STATUS_COLOR.incomplete's gold: this strip carries connection news,
@@ -1759,7 +1758,16 @@ export class GameScene extends Phaser.Scene {
         .setOrigin(0.5)
         .setDepth(600)
         .setVisible(false);
-      this.staticUi.push(this.onlineStatusDot, onlineLabel, this.onlineNoticeText);
+      this.staticUi.push(this.onlineNoticeText);
+    }
+
+    if (this.online) {
+      // small corner connection indicator — never a modal
+      this.onlineStatusDot = this.add.circle(this.r.onlineDot.x, this.r.onlineDot.y, 3, STATE_FILL.success).setDepth(600);
+      // named, not just a colored dot: a local/AI/tutorial match never shows this, so its mere
+      // presence — not just its color — is the "you are online" tell (task: never ambiguous).
+      const onlineLabel = label(this, this.r.onlineDot.x + 10, this.r.onlineDot.y, t('game.onlineBadge'), 6, TEXT.dim).setOrigin(0, 0.5).setDepth(600);
+      this.staticUi.push(this.onlineStatusDot, onlineLabel);
     }
   }
 
@@ -1791,10 +1799,10 @@ export class GameScene extends Phaser.Scene {
     if (result.warning) {
       const name = this.state().players[seat]?.name ?? '';
       const { missed, left } = result.warning;
-      this.time.delayedCall(2500, () => this.setOnlineNotice(t('online.missedWarning', { name, n: missed, left })));
-      this.time.delayedCall(5000, () => this.setOnlineNotice(''));
+      this.noticeTimer = this.time.delayedCall(2500, () =>
+        this.setOnlineNotice(t('online.missedWarning', { name, n: missed, left }), 2500));
     } else {
-      this.time.delayedCall(4000, () => this.setOnlineNotice(''));
+      this.noticeTimer = this.time.delayedCall(4000, () => this.setOnlineNotice(''));
     }
   }
 
@@ -1803,14 +1811,16 @@ export class GameScene extends Phaser.Scene {
    * nothing but show 0s until the server's own tick lands. */
   private updateTurnTimer(): void {
     if (!this.onlineTimerText) return;
+    // The pause overlay stops a local clock, and it is only credited back when the overlay closes.
+    if (this.ui.pauseOpen && this.locallyTimed()) return;
     // The arithmetic — and every threshold in it — lives in src/ui/turn-clock.ts, where it is
     // unit-tested at its boundaries. What stays here is the two things only a scene can do:
     // paint the readout, and decide whether to make a sound.
     const clock = turnClockReadout(this.turnDeadlineAt, Date.now(), this.turnWarnMs, this.turnBudgetMs);
-    // Local Blitz has no server tick to fall back on, so reaching zero here is the timeout. Same
-    // outcome the server gives an online seat (MULTIPLAYER.md §7b): draw one card, pass. Any draft
-    // in progress is dropped with the turn, exactly as it is online.
-    if (this.blitzMs > 0 && clock.visible && clock.secs === 0 && this.state().phase === 'playing') {
+    // A local clock has no server tick to fall back on, so reaching zero here is the timeout. In
+    // Blitz that is the outcome the server gives an online seat (MULTIPLAYER.md §7b): draw one card,
+    // pass, any draft dropped with the turn. In Tempo the clock is survival, so it ends the match.
+    if (this.locallyTimed() && clock.visible && clock.secs === 0 && this.state().phase === 'playing') {
       // Last Breath first: one extra window per turn, granted by the clock itself rather than by
       // anything the player has to press. Once per turn by construction (the flag rides on the
       // clock), so it cannot chain into a turn that never ends.
@@ -1823,10 +1833,10 @@ export class GameScene extends Phaser.Scene {
           this.tempo = saved.state;
           this.tempoClockMs = saved.clockMs;
           this.turnDeadlineAt = Date.now() + saved.clockMs;
+          this.turnBudgetMs = saved.clockMs;
           this.lastBreathTaken = true;
           playlog.record('speed:lastBreath', { mode: 'tempo' });
-          this.setOnlineNotice(t('speed.lastBreath'));
-          this.time.delayedCall(2000, () => this.setOnlineNotice(''));
+          this.setOnlineNotice(t('speed.lastBreath'), 2000);
           haptic('bump');
           this.renderTempoButtons();
           return;
@@ -1842,8 +1852,7 @@ export class GameScene extends Phaser.Scene {
         this.turnDeadlineAt = Date.now() + this.assists.lastBreathMs;
         this.lastBreathTaken = true;
         playlog.record('speed:lastBreath', { mode: 'blitz' });
-        this.setOnlineNotice(t('speed.lastBreath'));
-        this.time.delayedCall(2000, () => this.setOnlineNotice(''));
+        this.setOnlineNotice(t('speed.lastBreath'), 2000);
         haptic('bump');
         return;
       }
@@ -1918,8 +1927,7 @@ export class GameScene extends Phaser.Scene {
     this.turnBudgetMs += this.assists.panicMs;
     playSfx(this, 'sfx-feito', 0.4);
     haptic('bump');
-    this.setOnlineNotice(t('speed.panicUsed', { s: Math.round(this.assists.panicMs / 1000) }));
-    this.time.delayedCall(2000, () => this.setOnlineNotice(''));
+    this.setOnlineNotice(t('speed.panicUsed', { s: Math.round(this.assists.panicMs / 1000) }), 2000);
     this.updateTurnTimer();
   }
 
@@ -1941,8 +1949,6 @@ export class GameScene extends Phaser.Scene {
     this.rhythm = noteTurnTaken(this.rhythm, startTurn(0, this.turnBudgetMs), msLeft);
   }
 
-  /** The streak as a quiet run of pips beside the clock — never a number, never a colour of its
-   * own, and nothing at all below two in a row, so it reads as a rhythm rather than a score. */
   /**
    * The local seat's Tempo clock hit zero. Survival is the whole mode, so the match is over: the
    * next seat is credited with the win, the result screen is the ordinary one, and nothing about
@@ -1953,6 +1959,11 @@ export class GameScene extends Phaser.Scene {
     const winner = state.players.find((_, i) => i !== this.localSeat);
     playSfx(this, 'sfx-invalid');
     this.setOnlineNotice(t('tempo.clockOut'));
+    // The match is decided: no card may be played in the beat before the result screen.
+    this.ui.presentingUntil = Infinity;
+    this.editor = null;
+    this.renderTempoButtons();
+    this.renderAll();
     const perPlayer = playlog.summary().perPlayer;
     const results = state.players.map((p, i) => ({
       name: p.name,
@@ -2018,15 +2029,17 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     this.tempo = result.state;
+    // Clock, budget and deadline move together: the turn is charged `budget - left`, so a deadline
+    // moved alone would refund the time already spent on this turn as well.
     this.tempoClockMs += result.clockMs;
+    this.turnBudgetMs += result.clockMs;
     // Local evidence only: the session play log the player can export, never an upload
     // (tests/no-telemetry.test.ts). Counts and durations, no identifiers.
     playlog.record('tempo:spend', { ability, tempoLeft: result.state.tempo, clockMs: this.tempoClockMs });
-    if (this.turnDeadlineAt !== null) this.turnDeadlineAt += result.turnMs + (ability === 'recover' ? result.clockMs : 0);
+    if (this.turnDeadlineAt !== null) this.turnDeadlineAt += result.clockMs;
     playSfx(this, 'sfx-feito', 0.4);
     haptic('bump');
-    this.setOnlineNotice(t(`tempo.used.${ability}`));
-    this.time.delayedCall(2000, () => this.setOnlineNotice(''));
+    this.setOnlineNotice(t(`tempo.used.${ability}`), 2000);
     this.renderTempoButtons();
     this.updateTurnTimer();
   }
@@ -2041,7 +2054,9 @@ export class GameScene extends Phaser.Scene {
     const left = Math.max(0, this.turnDeadlineAt - Date.now());
     const used = Math.max(0, this.turnBudgetMs - left);
     const closeCall = turnClockReadout(this.turnDeadlineAt, Date.now(), this.turnWarnMs, this.turnBudgetMs).adrenaline > 0;
-    this.tempoClockMs = spendClock(this.tempoClockMs, used, 0).clockMs;
+    // At least 1 ms: a turn finished on the last instant was still finished, and 0 means "not a
+    // Tempo match" everywhere else in this scene.
+    this.tempoClockMs = Math.max(1, spendClock(this.tempoClockMs, used, 0).clockMs);
     this.tempo = noteTempoTurn(this.tempo, TEMPO_DEFAULTS, TEMPO_HEAT, {
       played,
       inRhythm: this.rhythm.streak > 0,
@@ -2092,13 +2107,26 @@ export class GameScene extends Phaser.Scene {
     return this.online.panicLeft[this.localSeat] ?? 0;
   }
 
+  /** The streak as a quiet run of pips beside the clock — never a number, never a colour of its
+   * own, and nothing at all below two in a row, so it reads as a rhythm rather than a score. */
   private rhythmMarker(): string {
     if (this.rhythm.streak < 2) return '';
     return ' ' + '\u25aa'.repeat(Math.min(5, this.rhythm.streak));
   }
 
-  private setOnlineNotice(message: string): void {
+  private setOnlineNotice(message: string, clearAfterMs = 0): void {
+    this.noticeTimer?.remove();
+    this.noticeTimer = clearAfterMs > 0 ? this.time.delayedCall(clearAfterMs, () => this.setOnlineNotice('')) : null;
+    this.paintNotice(message);
+  }
+
+  private paintNotice(message: string): void {
     this.onlineNoticeText?.setText(message).setVisible(message !== '');
+  }
+
+  /** A local match on a clock (Blitz or Tempo): this scene owns the deadline, not a server. */
+  private locallyTimed(): boolean {
+    return this.blitzMs > 0 || this.tempoClockMs > 0;
   }
 
   /** D12: the subset of settings that change how the board/HUD are built (as opposed to how they
@@ -2129,7 +2157,7 @@ export class GameScene extends Phaser.Scene {
     const savedNotice = this.onlineNoticeText?.text ?? '';
     for (const o of this.staticUi) o.destroy();
     this.buildStaticUi();
-    this.setOnlineNotice(savedNotice);
+    this.paintNotice(savedNotice); // repaint only: whatever timer it was on keeps running
     this.renderAll();
     // D12: the pause overlay (and any panel nested in it) is centred on the world size current at
     // the moment it was built and never told about a later viewport:changed — left open, it sat
@@ -2209,10 +2237,10 @@ export class GameScene extends Phaser.Scene {
     return () => {
       this.ui.pauseOpen = false;
       if (this.aiTimer) this.aiTimer.paused = wasPaused;
-      // A local Blitz clock stops while the pause overlay is up: the overlay is the one blocking
+      // A local clock stops while the pause overlay is up: the overlay is the one blocking
       // thing in a timed match, and losing a turn to reading the rules screen is a bug, not
       // pressure. Online the deadline is the server's and is never touched here.
-      if (this.blitzMs > 0 && this.turnDeadlineAt !== null) this.turnDeadlineAt += Date.now() - heldAt;
+      if (this.locallyTimed() && this.turnDeadlineAt !== null) this.turnDeadlineAt += Date.now() - heldAt;
     };
   }
 

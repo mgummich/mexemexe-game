@@ -86,7 +86,10 @@ describe('container images keep the deployment controls', () => {
 
   it('runs the server as compiled JS with no transpiler in the image (TM-17)', () => {
     const server = stage('server');
-    expect(server).toContain('CMD ["node", "server.mjs"]');
+    // One folder below package.json, as in the repo: `buildVersion()` reads `../package.json`.
+    expect(server).toMatch(/^COPY package\.json \.\/$/m);
+    expect(server).toContain('server.mjs ./server/server.mjs');
+    expect(server).toContain('CMD ["node", "server/server.mjs"]');
     // The bundle and `ws` are the only things copied in; tsx, esbuild and npm
     // do not belong in a runtime image.
     expect(server).not.toMatch(/\btsx\b|\besbuild\b|npm ci/);

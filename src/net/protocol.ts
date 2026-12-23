@@ -6,10 +6,8 @@
 import { fnv1a } from '../rules/hash';
 import { SUITS, type Card, type GameState, type Meld, type ReasonCode, type RulesConfig } from '../rules/types';
 
-/** Bumped to 8 for the casual matchmaking queue: the client gained `join_queue`/`cancel_queue`
- * and the server gained `queue_state`. A v7 client cannot queue at all, so it must not be left
- * believing it can. (7 was the public-room reaction set: `hurry` left `REACTIONS` and `gg` took
- * its place, so a v6 client's reaction id is no longer one this server will relay.) */
+/** Bump when a client of the previous version would misread or be unable to use the new wire
+ * shape. What each version changed is recorded once, in docs/MULTIPLAYER.md §4. */
 export const PROTOCOL_VERSION = 12;
 
 // ---------------------------------------------------------------------------
@@ -207,7 +205,7 @@ export interface RoomListing {
   players: number;
   capacity: number;
   status: RoomListingStatus;
-  /** Enough for "Casual / Fast / no clock" on a card; not the six-field settings object. */
+  /** Enough for "Casual / Fast / no clock" on a card; not the whole settings object. */
   timerMode: TimerMode;
 }
 
@@ -982,11 +980,14 @@ export function parseClientMessage(raw: string): ClientMessage | { error: string
       if (!isRev(o.rev)) return { error: 'bad rev' };
       if (!Array.isArray(o.melds) || o.melds.length > MAX_MELDS) return { error: 'bad melds' };
       const melds: SubmitTurnMeld[] = [];
+      // Every editor finds a meld by id, so two sharing one would put cards in the wrong group.
+      const meldIds = new Set<string>();
       let totalCards = 0;
       for (const raw of o.melds) {
         if (!raw || typeof raw !== 'object') return { error: 'bad meld' };
         const m = raw as Record<string, unknown>;
-        if (!isStr(m.id)) return { error: 'bad meld id' };
+        if (!isStr(m.id) || meldIds.has(m.id)) return { error: 'bad meld id' };
+        meldIds.add(m.id);
         if (!Array.isArray(m.cardIds) || m.cardIds.length > MAX_CARDS_PER_MELD) {
           return { error: 'bad cardIds' };
         }

@@ -2,7 +2,7 @@
 // style as gen-cosmetics.mjs: deterministic, no external deps. Canvas and
 // PNG encoder come from ./png.mjs. Drawn at a small logical size and
 // nearest-neighbour upscaled so it stays crisp pixel art at target size.
-import { canvas, set, rect, upscale, write } from './png.mjs';
+import { canvas, rect, upscale, write } from './png.mjs';
 
 // ---------- palette (matches CLAUDE.md game palette) ----------
 const P = {

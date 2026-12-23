@@ -60,8 +60,7 @@ export default defineConfig({
       reporter: ['text', 'lcov', 'json-summary'],
       // Only the modules the vitest suites actually import (see grep across tests/**).
       // src/scenes, src/ui, src/assets and main.ts are Phaser/browser glue exercised by
-      // the Playwright suites instead; net/client.ts needs a real WebSocket/sessionStorage
-      // and isn't imported by any vitest spec either.
+      // the Playwright suites instead.
       include: [
         'src/ai/**',
         'src/audio/**',
@@ -72,9 +71,7 @@ export default defineConfig({
         'src/game-state/**',
         'src/localization/**',
         'src/mexe-mode/**',
-        'src/net/errors.ts',
-        'src/net/protocol.ts',
-        'src/net/viewToState.ts',
+        'src/net/**',
         'src/rules/**',
         'src/table/**',
         'src/tutorial/**',

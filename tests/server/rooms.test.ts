@@ -204,6 +204,53 @@ describe('room lifecycle', () => {
     expect(mgr.startGame(code, 0)).toMatchObject({ ok: false, error: 'not_ready' });
   });
 
+  it('a lobby seat absent past the grace is freed, and host authority moves on', () => {
+    const clock = { t: 1000 };
+    const mgr = testManager({ clock });
+    const host = mustCreate(mgr, 'Alice');
+    const { code } = host;
+    mgr.joinRoom(code, 'Bob');
+    mgr.joinRoom(code, 'Caio');
+    const grace = mgr.getRoomInfo(code)!.settings.reconnectGraceMs;
+    mgr.disconnect(code, 0);
+
+    // Inside the grace the chair is still Alice's, host and all.
+    clock.t += grace;
+    expect(mgr.vacateAbsentSeats()).toEqual([]);
+    expect(mgr.getHostSeat(code)).toBe(0);
+
+    clock.t += 1;
+    expect(mgr.vacateAbsentSeats()).toEqual([code]);
+    expect(mgr.getPlayers(code)!.map((p) => p.name)).toEqual(['Bob', 'Caio']);
+    expect(mgr.getHostSeat(code)).toBe(1);
+    expect(mgr.reconnect(host.token)).toMatchObject({ ok: false, error: 'invalid_token' });
+    // Which is the point: the players who stayed can start.
+    mgr.setReady(code, 1, true);
+    mgr.setReady(code, 2, true);
+    expect(mgr.startGame(code, 1)).toMatchObject({ ok: true });
+
+    // Mid-match the seat is held: an absent player's turns are played for them instead (§7b).
+    mgr.disconnect(code, 1);
+    clock.t += grace + 1;
+    expect(mgr.vacateAbsentSeats()).toEqual([]);
+    expect(mgr.getPlayers(code)).toHaveLength(2);
+  });
+
+  it('ON-09: changing only a personal-clock or assist term clears the ready bits too', () => {
+    const mgr = testManager();
+    const { code } = mustCreate(mgr, 'Alice');
+    mgr.joinRoom(code, 'Bob');
+    // `custom`: a named preset ignores the host's own numbers (normalizeRoomSettings).
+    const base = { ...TIMER_PRESETS.timeattack, timerMode: 'custom' as const };
+    for (const field of ['startClockMs', 'incrementMs', 'panicMs'] as const) {
+      mgr.setRoomSettings(code, 0, base);
+      mgr.setReady(code, 0, true);
+      mgr.setReady(code, 1, true);
+      expect(mgr.setRoomSettings(code, 0, { ...base, [field]: base[field] - 1000 }), field).toMatchObject({ changed: true });
+      expect(mgr.getPlayers(code)!.some((p) => p.ready), field).toBe(false);
+    }
+  });
+
   it('ON-09: a host settings change clears every ready bit, and an unchanged re-send does not', () => {
     const mgr = testManager();
     const { code } = mustCreate(mgr, 'Alice');

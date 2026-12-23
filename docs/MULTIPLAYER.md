@@ -54,7 +54,8 @@ accounts, ranking, chat, or cosmetics sync. The game labels the entry point
   A room on a longer custom grace (up to 300s, §7b) outlives the loop; the seat is
   not lost with it, because exhausting the attempts does not drop the token —
   only `invalid_token` or `room_closed` does — so re-entering the online screen
-  still reclaims the seat while the room holds it.
+  still reclaims the seat while the room holds it. A lobby seat is held only for
+  the grace, then freed (§3).
 
 ## 1. Responsibilities
 
@@ -135,6 +136,10 @@ cannot leak an opponent's hand in an online match.
    winner's session win, the match's history entry and the closing feed line are
    recorded once, when the match finishes, not when it is broadcast (§3c). An
    abandoned recycled room is reaped by the normal sweep like any other.
+   In any lobby, first or recycled, a seat disconnected past the room's reconnect
+   grace is freed by the next sweep while someone else is still connected, exactly
+   as if that player had left: host authority moves to the next occupied seat and
+   the ones who stayed can start. Mid-match a seat is never freed (§7b).
 6. **empty/abandoned** — room is destroyed when both sockets are gone past the
    grace window, or after an absolute idle timeout.
 
@@ -288,7 +293,9 @@ seat is refused with `already_in_match`. The rule holds from the other side too:
 a session that is searching and then creates or joins a room by code leaves the
 queue at that moment and is told so with `queue_state: idle` — the seat it
 actually took wins over the one it was hoping for, the same precedence
-`reconnect` applies. Without that, the next group would form *around* a session
+`reconnect` applies, whether the token it presents names a seat or a different
+queue entry. A seated session that presents a queue entry's token is refused
+with `already_in_match`, as `join_queue` refuses it. Without that, the next group would form *around* a session
 already sitting somewhere else, leaving the room it left behind holding a seat
 marked connected with no transport on it. Exactly one connection speaks for an
 entry: a second tab that reconnects with the token takes it over and the old
@@ -628,13 +635,13 @@ At join, the server issues a `token` (opaque random string) bound to
 server marks the seat disconnected and notifies the opponent
 (`player_disconnected`); it does **not** start a per-token expiry timer.
 Instead, `RoomManager.reconnect(token)` accepts the token for as long as the
-room object exists in memory — there is no separate check against the
+seat exists in memory — there is no separate check against the
 disconnect timestamp or the grace window inside `reconnect` itself. The grace
-window (`DEFAULT_DISCONNECT_GRACE_MS`, 30s) only governs when the periodic
-`sweep()` is allowed to delete a room whose seats are *all* disconnected past
-that window; once a room is swept,
-its token stops working because the room itself is gone, not because the
-token was individually invalidated. A reconnect that lands before the sweep
+window (the room's `reconnectGraceMs`) only governs when the periodic sweep may
+act: `sweep()` deletes a room whose seats are *all* disconnected past it, and
+`vacateAbsentSeats()` frees a single expired seat in a lobby where someone else
+is still connected (§3). Either way the token stops working because the seat
+itself is gone, not because the token was individually invalidated. A reconnect that lands before the sweep
 runs succeeds even if it arrives after the nominal 30s, and reconnecting
 while the opponent is still connected and the game is mid-match works too —
 `reconnect` doesn't require anyone else to be disconnected. On a successful

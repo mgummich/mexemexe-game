@@ -503,8 +503,7 @@ Keep the wrapper simple; do not build a logging framework.
 
 ## 14. Spec lifecycle
 
-Large features live in `docs/specs/`. The directory is created on demand and is
-empty today — no spec is open.
+Large features live in `docs/specs/`. `AGENTS.md` lists the active ones.
 
 A phase spec is a plain Markdown file; there is no template file to copy.
 

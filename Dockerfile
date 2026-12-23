@@ -23,13 +23,14 @@ RUN ./node_modules/.bin/esbuild server/index.ts \
 # disk, so root buys it nothing.
 FROM node:26.14.0-alpine3.24@sha256:0b8e30cad39525bc7475b098af04fae90f37a981945a51bc129288087ec9129f AS server
 WORKDIR /app
-# Read at startup for the build string in /health and the startup log.
+# Read at startup for the build string in the startup log. The bundle sits one folder below it,
+# as server/index.ts does in the repo, because it looks for ../package.json.
 COPY package.json ./
-COPY --from=server-build /app/dist-server/server.mjs ./server.mjs
+COPY --from=server-build /app/dist-server/server.mjs ./server/server.mjs
 COPY --from=server-build /app/node_modules/ws ./node_modules/ws
 USER node
 EXPOSE 8787
-CMD ["node", "server.mjs"]
+CMD ["node", "server/server.mjs"]
 
 FROM deps AS build
 # Baked into the bundle at build time; see docs/SELF_HOSTING.md for HTTPS/wss setups.

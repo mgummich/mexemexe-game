@@ -13,5 +13,5 @@
     "resolveJsonModule": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "tests", "e2e", "e2e-multiplayer", "scripts", "server"]
+  "include": ["src", "tests", "e2e", "e2e-cross", "e2e-multiplayer", "e2e-pwa", "scripts", "server"]
 }

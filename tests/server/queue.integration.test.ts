@@ -137,6 +137,49 @@ describe('OM queue over the wire', () => {
     resumed.close();
   });
 
+  it('a seated socket cannot also take over a queue entry by its token', async () => {
+    const waiting = await Client.open(PORT);
+    const { token } = await queued(waiting, 4);
+    const seated = await Client.open(PORT);
+    seated.send({ type: 'create_room', name: 'Ana' });
+    await seated.next('room_joined');
+    seated.send({ type: 'reconnect', token });
+    expect((await seated.next('error')).code).toBe('already_in_match');
+    // The refused claim took nothing: the original socket still speaks for the entry.
+    waiting.clear();
+    waiting.send({ type: 'resync' });
+    expect((await waiting.next('queue_state')).token).toBe(token);
+    waiting.send({ type: 'cancel_queue' });
+    await waiting.until((ms) => ms.some((x) => x.type === 'queue_state' && x.status === 'idle'), 'idle');
+    seated.send({ type: 'leave_room' });
+    waiting.close();
+    seated.close();
+  });
+
+  it('a socket that resumes another entry or a seat drops the search it already had', async () => {
+    const queuedCount = async (): Promise<number> =>
+      ((await (await fetch(`http://localhost:${PORT}/health`)).json()) as { queued: number }).queued;
+    const before = await queuedCount();
+    const a = await Client.open(PORT);
+    const b = await Client.open(PORT);
+    const tokenA = (await queued(a, 4)).token;
+    await queued(b, 4);
+    b.clear();
+    b.send({ type: 'reconnect', token: tokenA });
+    await b.until((ms) => ms.some((x) => x.type === 'queue_state' && x.token === tokenA), 'the resumed entry');
+    // One socket, one entry: an abandoned search must not stay matchable with nobody behind it.
+    expect(await queuedCount()).toBe(before + 1);
+
+    const host = await Client.open(PORT);
+    host.send({ type: 'create_room', name: 'Ana' });
+    const seat = await host.next('room_joined');
+    b.send({ type: 'reconnect', token: seat.token });
+    await b.next('room_joined');
+    expect(await queuedCount()).toBe(before);
+    b.send({ type: 'leave_room' });
+    for (const c of [a, b, host]) c.close();
+  });
+
   it('OM-19/OM-34 a player who dropped while queued is still seated, absent, when the match forms', async () => {
     const a = await Client.open(PORT);
     const b = await Client.open(PORT);
