@@ -40,9 +40,13 @@ const STATES: { name: string; url: string; viewport?: { width: number; height: n
 ];
 
 for (const state of STATES) {
-  test(`visual baseline: ${state.name}`, async ({ page }) => {
+  test(`visual baseline: ${state.name}`, async ({ page }, testInfo) => {
+    const updating =
+      process.env.MEXE_UPDATE_BASELINES === '1' ||
+      testInfo.config.updateSnapshots === 'all' ||
+      testInfo.config.updateSnapshots === 'changed';
     test.skip(
-      !hasBaselines && !!process.env.CI,
+      !hasBaselines && !!process.env.CI && !updating,
       `no ${process.platform} baselines committed — run the "Update visual baselines" workflow, then review the PR it opens`,
     );
     if (state.viewport) await page.setViewportSize(state.viewport);
