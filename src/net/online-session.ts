@@ -1,6 +1,6 @@
 import { GameStore } from '../game-state/store';
 import type { GameState, ReasonCode } from '../rules/types';
-import { digestOfState, stateHash, type GameView, type RoomSettings } from './protocol';
+import { digestOfState, stateHash, type ActivityEvent, type GameView, type RoomSettings } from './protocol';
 import { viewProjectionProblem, viewToState } from './viewToState';
 
 /**
@@ -103,6 +103,8 @@ export class OnlineSession {
    * discovering, after a drop, that it already ended. What stops a second room frame from
    * reporting the same missed finish twice. */
   private finished = false;
+  /** Feed sequence of the last departure already reported. */
+  private lastDepartureSeq = 0;
 
   constructor(start: { view: GameView; seat: number; code: string }) {
     this.seat = start.seat;
@@ -204,6 +206,17 @@ export class OnlineSession {
     const missedFinish = !locked && !this.finished;
     if (missedFinish) this.finished = true;
     return { missedFinish };
+  }
+
+  /**
+   * The name of a player who just walked out of the running match, or null. Read off the room feed
+   * and reported once per event, because every later room frame repeats the same feed.
+   */
+  departure(activity: readonly ActivityEvent[]): string | null {
+    const last = activity.at(-1);
+    if (last?.kind !== 'left' || last.seq <= this.lastDepartureSeq) return null;
+    this.lastDepartureSeq = last.seq;
+    return last.name ?? null;
   }
 
   /** The server refused this client's proposal. */

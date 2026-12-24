@@ -140,7 +140,14 @@ cannot leak an opponent's hand in an online match.
    In any lobby, first or recycled, a seat disconnected past the room's reconnect
    grace is freed by the next sweep while someone else is still connected, exactly
    as if that player had left: host authority moves to the next occupied seat and
-   the ones who stayed can start. Mid-match a seat is never freed (§7b).
+   the ones who stayed can start. Mid-match an absent seat is never freed (§7b).
+   **Leaving a running match** (`leave_room`) ends it only when fewer than two
+   players remain; the room then closes with `room_closed`. Otherwise the match
+   goes on: the seat's token stops working, it drops off the roster, host
+   authority moves on if it was the host's, and the server draws and passes for
+   it on every turn with no wait, no missed-turn count and no `turn_timeout`.
+   Its hand stays dealt, so a stalemate can still name it as fewest cards. The
+   chair is free again when the room recycles.
 6. **empty/abandoned** — room is destroyed when both sockets are gone past the
    grace window, or after an absolute idle timeout.
 
@@ -817,6 +824,8 @@ actually took, and earns `incrementMs` (3s) for taking it — `spendClock` in
 `src/game-state/timing.ts`, floored at zero, with a flagged clock earning
 nothing. A clock that reaches zero ends the match for that seat, which is why
 the preset's `missedTurnLimit` is 1: a seat with no clock left has already lost.
+A turn that *starts* on a spent clock is already expired, never untimed, so the
+next tick resolves it like any other timeout.
 The clocks ride on every view as `clocksMs` (per player index, empty in other
 modes), so a reconnecting client is told them rather than reconstructing them,
 and a rematch deals fresh ones with the match. `custom` never carries personal
@@ -889,7 +898,8 @@ every missed-turn streak, so the next match starts on a fresh budget.
 
 **The Mexe bonus.** Opening the Mexe editor sends `mexe_started`. The server
 grants `mexeBonusMs` once per turn, to the active seat only, and only while a
-clock is running — so re-opening the editor cannot hold a turn open. A
+clock is running — so re-opening the editor cannot hold a turn open. In a room
+with personal clocks it is credited to the seat's own clock as well. A
 reconnecting seat is sent the *current* remaining time, never a fresh budget,
 which is what stops a reconnect loop from extending a turn indefinitely.
 
@@ -942,7 +952,8 @@ Resource abuse is bounded rather than solved. The controls, smallest first:
 a per-connection message-rate guard closes a looping client (`1008`); ten
 failed room-code lookups close the guessing connection; room creation is
 budgeted per source per minute (`MEXE_MAX_ROOM_CREATES_PER_IP`, refused with
-`room_create_limit`), which is what stops a create-then-drop loop parking rooms
+`room_create_limit`), and entering the matchmaking queue spends the same budget
+(refused with `rate_limited`) because a formed group allocates a room, which is what stops a create-then-drop loop parking rooms
 against `MEXE_MAX_ROOMS`; full-state `resync` is capped per connection and
 dropped, not answered, above the cap; global and per-IP connection caps refuse
 sockets at the door; a 15s heartbeat terminates transports that missed a probe,
@@ -1108,6 +1119,7 @@ Files:
   crash-replay ring.
 - `server/match-ledger.ts` — per-match action recorder for public round stats and
   name-scrubbed `Replay` capture on `room_crashed`.
+- `server/seat.ts` — one chair: its fields, how it starts life, when it is absent.
 - `server/rooms.ts` — `RoomManager`: room lifecycle, seat/ready state, seed
   generation, turn validation and application, reconnect, sweep, and
   `createMatchRoom` (the queue's one allocation entry point).

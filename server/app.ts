@@ -237,6 +237,7 @@ export function createServerApp<S extends Sock>(opts: ServerAppOptions) {
         break;
       }
       c.matchesFormedTotal++;
+      c.gamesStartedTotal++;
       log.debug('match_formed', { size: group.length });
       group.forEach((entry, seat) => {
         const sock = queueSockets.get(entry.token);
@@ -387,6 +388,13 @@ export function createServerApp<S extends Sock>(opts: ServerAppOptions) {
             return;
           }
           releaseQueueSocket(conn, ws);
+        }
+        // A formed group allocates a room, so searching spends the same per-source budget as
+        // create_room; otherwise queue-then-drop parks the rooms that create-then-drop cannot.
+        if (hitRoomCreateLimit(roomCreatesByIp, conn.ip, now(), config.maxRoomCreatesPerIp)) {
+          log.info('room_create_limit', {});
+          sendError(ws, 'rate_limited', 'too many matchmaking requests from this source', msg.reqId);
+          return;
         }
         const entry = queue.join(msg.name, msg.target, now());
         if (!entry) {

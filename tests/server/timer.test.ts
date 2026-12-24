@@ -403,6 +403,42 @@ describe('Time Attack personal clocks', () => {
     expect(mgr.advanceStalledTurns()).toEqual([{ code: 'ROOM', gameOver: false, closed: true, timedOut: 0 }]);
   });
 
+  it('a move that lands after the clock ran out does not make the next turn untimed', () => {
+    const clock = { t: 1000 };
+    const mgr = startedRoom(clock, TA);
+    // Past the deadline but before the server's own tick: accepted, and it spends the clock to 0.
+    clock.t += TA.startClockMs + 400;
+    expect(mgr.drawEndTurn('ROOM', 0, mgr.getView('ROOM', 0)!.rev).ok).toBe(true);
+    expect(mgr.getView('ROOM', 0)!.clocksMs[0]).toBe(0);
+    expect(mgr.drawEndTurn('ROOM', 1, mgr.getView('ROOM', 0)!.rev).ok).toBe(true);
+    // Out of time, not out of a timer: the seat gets its breath and then loses.
+    expect(mgr.getView('ROOM', 0)!.turnMsLeft).toBe(0);
+    expect(mgr.advanceStalledTurns()).toEqual([{ code: 'ROOM', gameOver: false, breath: 0 }]);
+    clock.t += TA.lastBreathMs;
+    expect(mgr.advanceStalledTurns()).toEqual([{ code: 'ROOM', gameOver: false, closed: true, timedOut: 0 }]);
+  });
+
+  it('a spent clock keeps expiring in a room that allows more than one miss', () => {
+    const clock = { t: 1000 };
+    const mgr = startedRoom(clock, normalizeRoomSettings({
+      ...TA, timerMode: 'custom', missedTurnLimit: 2, panicMs: 0, panicUses: 0, lastBreathMs: 0,
+    }));
+    clock.t += TA.startClockMs;
+    expect(mgr.advanceStalledTurns()).toEqual([{ code: 'ROOM', gameOver: false, timedOut: 0 }]);
+    expect(mgr.drawEndTurn('ROOM', 1, mgr.getView('ROOM', 0)!.rev).ok).toBe(true);
+    expect(mgr.advanceStalledTurns()).toEqual([{ code: 'ROOM', gameOver: false, closed: true, timedOut: 0 }]);
+  });
+
+  it('the Mexe bonus is credited to the personal clock, not charged to it', () => {
+    const clock = { t: 1000 };
+    const mgr = startedRoom(clock, normalizeRoomSettings({ ...TA, timerMode: 'custom', mexeBonusMs: 30_000, incrementMs: 0 }));
+    expect(mgr.claimMexeBonus('ROOM', 0)).toEqual({ ok: true, msLeft: TA.startClockMs + 30_000 });
+    expect(mgr.claimMexeBonus('ROOM', 0).ok).toBe(false); // refused, so credited once
+    clock.t += 70_000;
+    expect(mgr.drawEndTurn('ROOM', 0, mgr.getView('ROOM', 0)!.rev).ok).toBe(true);
+    expect(mgr.getView('ROOM', 0)!.clocksMs[0]).toBe(TA.startClockMs + 30_000 - 70_000);
+  });
+
   it('a rematch deals full clocks rather than inheriting the last match', () => {
     const clock = { t: 1000 };
     const mgr = startedRoom(clock, TA);

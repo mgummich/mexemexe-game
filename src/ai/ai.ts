@@ -127,6 +127,10 @@ function findHandMelds(hand: readonly Card[]): Card[][] {
         seg = [c];
       }
     }
+    // The ace also closes a run above the king (Q-K-A). The last ace, so a second-deck one leaves
+    // the low run its own; never onto a run that already opens with an ace.
+    const ace = sorted.filter((c) => c.rank === 1).at(-1);
+    if (ace && seg.at(-1)!.rank === 13 && seg[0]!.rank !== 1) seg.push(ace);
     if (seg.length >= 3) out.push(seg);
   }
 
@@ -152,6 +156,8 @@ function findHandMelds(hand: readonly Card[]): Card[][] {
     for (const [, cards] of suitEntries) {
       const byRankUnique = new Map<number, Card>();
       for (const c of cards) if (!byRankUnique.has(c.rank!)) byRankUnique.set(c.rank!, c);
+      const lowAce = byRankUnique.get(1);
+      if (lowAce) byRankUnique.set(14, lowAce); // the same ace, above the king
       const sorted = [...byRankUnique.entries()].sort((a, b) => a[0] - b[0]);
       for (let i = 0; i < sorted.length - 1; i++) {
         const [r1, c1] = sorted[i]!;

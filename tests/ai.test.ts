@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createAi, DIFFICULTIES, RearrangerAi, SEARCH_BUDGET_TRIALS, SimpleAi } from '../src/ai/ai';
+import { createAi, DIFFICULTIES, PERSONALITIES, RearrangerAi, SEARCH_BUDGET_TRIALS, SimpleAi } from '../src/ai/ai';
 import { AI_SPEED_SCALE } from '../src/ui/ai-style';
 import { compareByBaseEvaluation, evaluateDraft, type CandidateFeatures } from '../src/ai/evaluate';
 import { observeForAi } from '../src/ai/observation';
@@ -44,6 +44,35 @@ describe('hidden information', () => {
     for (const ai of [new SimpleAi(), new RearrangerAi()]) {
       expect(ai.decide(observeForAi(peeking))).toEqual(ai.decide(observeForAi(blind)));
     }
+  });
+});
+
+describe('ace above the king', () => {
+  const loose = [n('spades', 3), n('clubs', 7)];
+  const played = (hand: Card[]): string[] => {
+    const d = new SimpleAi().decide(observeForAi(base(hand)));
+    return d.kind === 'confirm' ? d.draft.melds.map((m) => m.cards.map((c) => c.rank ?? 'J').join('-')).sort() : [];
+  };
+
+  it('every personality and tier plays Q-K-A from hand', () => {
+    const hand = [n('hearts', 12), n('hearts', 13), n('hearts', 1), ...loose];
+    for (const difficulty of DIFFICULTIES) {
+      for (const personality of PERSONALITIES) {
+        const d = createAi(personality, difficulty).decide(observeForAi(base(hand)));
+        expect(d.kind, `${personality}/${difficulty}`).toBe('confirm');
+      }
+    }
+  });
+
+  it('closes a joker run with the ace', () => {
+    expect(played([n('hearts', 13), n('hearts', 1), j(0, 0), ...loose])).toHaveLength(1);
+  });
+
+  it('never spends one ace twice, and gives a second ace the high run', () => {
+    const low = [n('hearts', 1), n('hearts', 2), n('hearts', 3)];
+    const high = [n('hearts', 11), n('hearts', 12), n('hearts', 13)];
+    expect(played([...low, ...high, ...loose])).toEqual(['1-2-3', '11-12-13']);
+    expect(played([...low, ...high.slice(1), n('hearts', 1, 1), ...loose])).toEqual(['1-2-3', '12-13-1']);
   });
 });
 

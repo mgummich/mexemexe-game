@@ -19,17 +19,17 @@ import {
 } from '../src/rules/rules';
 import type { GameState, ReasonCode } from '../src/rules/types';
 import {
-  IDLE_CLOCK, assistStateFor, borrowTime, enterLastBreath, expired, grantBonus, msLeft, startTurn,
+  IDLE_CLOCK, assistStateFor, borrowTime, enterLastBreath, expired, grantBonus, msLeft,
   useFreeze, usePanic, type AssistState, type TurnClock,
 } from '../src/game-state/timing';
 import type { Replay } from '../src/game-state/replay';
-import { displayName } from './display-name';
+import { newSeat, pastGrace, type Seat } from './seat';
 import {
   appendActivity, appendMatchHistory, buildScrubbedCrashReplay, countMovedTableCards, createMatchLedger,
   ledgerStatsBySeat, recordConfirmedLedgerTurn, recordDrawnLedgerTurn,
   type MatchLedger, type SeatRoundStats,
 } from './match-ledger';
-import { assistsOf, chargeSeat, creditSeat, isTimeAttack, turnBudgetMs } from './speed-rules';
+import { assistsOf, chargeSeat, creditSeat, isTimeAttack, startSeatTurn } from './speed-rules';
 import { DEFAULT_RULES, RulesError } from '../src/rules/types';
 import {
   buildView, DEFAULT_ROOM_SETTINGS, DEFAULT_ROOM_VISIBILITY,
@@ -98,23 +98,6 @@ function defaultGenCode(): string {
 
 function defaultGenSeed(): number {
   return randomInt(0x7fffffff);
-}
-
-interface Seat {
-  seat: number;
-  name: string;
-  token: string;
-  ready: boolean;
-  connected: boolean;
-  disconnectedAt: number | null;
-  /** Consecutive turns this seat has lost to the timer or to being absent. Reset by any turn the
-   * seat actually takes; `settings.missedTurnLimit` of them ends the match. */
-  missedTurns: number;
-  /** When this seat's last accepted reaction was relayed, for the server-side cooldown. */
-  lastReactionAt: number;
-  /** Matches this seat has won since it sat down. Survives a rematch, dies with the seat — a new
-   * player who takes a vacated chair starts at 0 and inherits nothing from its last occupant. */
-  wins: number;
 }
 
 interface RoomInternal {
@@ -212,34 +195,11 @@ type TurnResult =
   | { ok: true; gameOver: boolean }
   | { ok: false; reasons: ReasonCode[] };
 
-/** Gone longer than the room's own grace. Not the deployment default, which only seeds a fresh
- * room: a matchmade one runs casual's 60s against 30s, and would lose seats it promised to hold. */
-function pastGrace(room: RoomInternal, s: Seat, t: number): boolean {
-  return !s.connected && s.disconnectedAt !== null && t - s.disconnectedAt > room.settings.reconnectGraceMs;
-}
-
 /** Equality over a room's fairness terms. Every field of RoomSettings changes what a turn is
  * worth, so any difference is a real change (see setRoomSettings / ON-09) — which is why this
  * walks the keys: a hand-written list silently misses the next field added. */
 function sameSettings(a: RoomSettings, b: RoomSettings): boolean {
   return (Object.keys(b) as (keyof RoomSettings)[]).every((key) => a[key] === b[key]);
-}
-
-/** A seat as it starts life, however it was filled. One place, so a newcomer taking a vacated
- * chair can never inherit a leftover win count, ready bit or reaction cooldown from its previous
- * occupant — the object is new, not reset. */
-function newSeat(seat: number, name: string, token: string): Seat {
-  return {
-    seat,
-    name: displayName(name, seat),
-    token,
-    ready: false,
-    connected: true,
-    disconnectedAt: null,
-    missedTurns: 0,
-    lastReactionAt: 0,
-    wins: 0,
-  };
 }
 
 export class RoomManager {
@@ -408,8 +368,9 @@ export class RoomManager {
     return { ok: true, seat: freeSeat, token, players: this.summarize(room) };
   }
 
-  /** Leaving during an active game ends the match for the survivor too — there is no one left
-   * to play against, so the room is torn down rather than left sitting on a dead board (S2). */
+  /** Leaving during an active game ends it only when that leaves nobody to play against: the room
+   * is torn down rather than left sitting on a dead board (S2). With two or more players still in,
+   * the match goes on and `advanceStalledTurns` plays the empty seat's turns. */
   leaveRoom(code: string, seat: number): { roomClosed: boolean } {
     const room = this.rooms.get(code);
     if (!room) return { roomClosed: false };
@@ -419,18 +380,24 @@ export class RoomManager {
     // only place it lives. Clearing the seat is also what retires that player's rematch vote —
     // there is no separate vote to clean up, because the ready bit went with the chair.
     if (leaving) this.note(room, 'left', leaving);
-    room.seats[seat] = null;
+    if (wasActive && leaving) {
+      leaving.left = true;
+      leaving.connected = false;
+      leaving.disconnectedAt = this.now();
+    } else {
+      room.seats[seat] = null;
+    }
     room.lastActivityAt = this.now();
-    const allGone = room.seats.every((s) => s === null);
-    if (wasActive || allGone) {
+    const remaining = room.seats.filter((s) => s !== null && !s.left).length;
+    if (remaining < (wasActive ? MIN_PLAYERS : 1)) {
       this.rooms.delete(code);
       return { roomClosed: true };
     }
-    // D15: the host left a recycled post-match lobby with a survivor still seated — hand host
-    // authority to the next occupied seat instead of leaving it pointed at an empty chair
+    // D15: the host left while others are still seated — hand host authority to the next
+    // occupied seat instead of leaving it pointed at an empty chair
     // nobody can ever fill back into (seats never move once assigned).
     if (seat === room.hostSeat) {
-      const next = room.seats.findIndex((s) => s !== null);
+      const next = room.seats.findIndex((s) => s !== null && !s.left);
       if (next !== -1) room.hostSeat = next;
     }
     return { roomClosed: false };
@@ -547,7 +514,7 @@ export class RoomManager {
       room.clock = IDLE_CLOCK;
       return;
     }
-    room.clock = startTurn(this.now(), turnBudgetMs(room.settings, room.seatClocks, room.state.activePlayerIndex));
+    room.clock = startSeatTurn(room.settings, room.seatClocks, room.state.activePlayerIndex, this.now());
   }
 
   /** ms left on the active seat's turn, or null when this room has no timer. Never negative. */
@@ -582,6 +549,8 @@ export class RoomManager {
     }
     const { clock, granted } = grantBonus(room.clock, room.settings.mexeBonusMs);
     room.clock = clock;
+    // The seat is charged for the whole turn, so the extension has to land on its own clock too.
+    if (granted) creditSeat(room.settings, room.seatClocks, room.state.activePlayerIndex, room.settings.mexeBonusMs);
     return { ok: granted, msLeft: this.msLeft(room) };
   }
 
@@ -801,7 +770,7 @@ export class RoomManager {
       if (!active) continue;
       if (!room.seats.some((s) => s !== null && s.connected)) continue;
 
-      const absentTooLong = pastGrace(room, active, t);
+      const absentTooLong = active.left || pastGrace(room, active, t);
       const timedOut = expired(room.clock, t);
       if (!absentTooLong && !timedOut) continue;
 
@@ -845,7 +814,9 @@ export class RoomManager {
         room.state = next;
         room.rev += 1;
         room.lastActivityAt = t;
-        active.missedTurns += 1;
+        // A seat that left is not stalling anyone: its turns are played at once, so they neither
+        // count towards the limit nor get announced as timeouts.
+        if (!active.left) active.missedTurns += 1;
         // Time Attack: the clock that ran out *is* the seat's own, so record it as spent. It is
         // zeroed only for a real expiry — a seat timed out for being absent still has whatever
         // time it had left, and would get it back on reconnect if the room survived.
@@ -854,6 +825,10 @@ export class RoomManager {
         this.noteCardCounts(room, state, next);
         const finished = next.phase === 'finished';
         if (finished) this.recordResult(room);
+        if (active.left) {
+          advanced.push({ code, gameOver: finished });
+          continue;
+        }
         const seat = active.seat;
         // A finish wins over the missed-turn limit. The limit exists to stop a walked-away seat
         // holding the others on a board that only ever advances by draw — a board that just
@@ -929,8 +904,12 @@ export class RoomManager {
     room.seatClocks = [];
     room.panic = [];
     room.lastActivityAt = this.now();
-    for (const s of room.seats) {
+    for (const [i, s] of room.seats.entries()) {
       if (!s) continue;
+      if (s.left) {
+        room.seats[i] = null;
+        continue;
+      }
       s.ready = false;
       s.missedTurns = 0;
     }
@@ -961,7 +940,7 @@ export class RoomManager {
 
   reconnect(token: string): ReconnectResult {
     for (const room of this.rooms.values()) {
-      const seat = room.seats.find((s) => s?.token === token);
+      const seat = room.seats.find((s) => s?.token === token && !s.left);
       if (seat) {
         seat.connected = true;
         seat.disconnectedAt = null;
@@ -1077,7 +1056,7 @@ export class RoomManager {
 
   private summarize(room: RoomInternal): RoomPlayerSummary[] {
     return room.seats
-      .map((s, i) => (s ? { seat: i, name: s.name, ready: s.ready, connected: s.connected, wins: s.wins } : null))
+      .map((s, i) => (s && !s.left ? { seat: i, name: s.name, ready: s.ready, connected: s.connected, wins: s.wins } : null))
       .filter((s): s is RoomPlayerSummary => s !== null);
   }
 }

@@ -91,6 +91,7 @@ export function matchDebugSurface(
       debtMs: [...session.debtMs],
     }),
     usePanic: () => client.usePanic(),
+    leaveRoom: () => client.leaveRoom(),
     phase: () => 'match',
     focus: () => ({ index: -1, count: 0, label: '' }),
     // Discovery belongs to the lobby: a running match is neither listed nor browsable, and its

@@ -1239,6 +1239,12 @@ test('OS-28..OS-30: a 4-seat room names the active seat, the score and the feed 
   expect(actives[0]).toBe(0);
   await shot({ host }, 'party-4p-match', screenshots);
 
+  // One of four walking out is news, not the end: the others keep their match.
+  await pages[3]!.evaluate(() => window.__MEXE__.online!.leaveRoom!());
+  await host.waitForFunction(() => window.__MEXE__.online!.notice().includes('Ana'), undefined, { timeout: 10_000 });
+  await shot({ host }, 'party-4p-player-left', screenshots);
+  expect(await host.evaluate(() => window.__MEXE__.scene)).toBe('game');
+
   for (const p of pages) {
     expect(await p.evaluate(() => window.__MEXE__.errors)).toEqual([]);
     expect(trackConsoleErrors(p)).toEqual([]);

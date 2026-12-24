@@ -220,8 +220,44 @@ describe('server/app — constructible dispatcher & orchestration (ARCH-013)', (
 
     const metrics = h.app.renderAppMetrics({ heapUsed: 1024, rss: 2048 });
     expect(metrics).toContain('mexemexe_matches_formed_total 1');
+    expect(metrics).toContain('mexemexe_games_started_total 1');
 
     h.app.shutdownConnections();
     expect(q2.ofType('error').some((e) => e.code === 'server_shutdown')).toBe(true);
+  });
+
+  it('OH-05: queue-then-drop spends the per-source room budget, and only that source pays', () => {
+    const h = makeHarness({ maxRoomCreatesPerIp: 4 });
+    const join = (ip: string) => {
+      const { ws } = h.connect(ip);
+      h.send(ws, { type: 'join_queue', name: 'P', target: 2 });
+      return ws;
+    };
+    for (let i = 0; i < 4; i++) h.app.handleDisconnect(join('10.0.0.1'));
+    const refused = join('10.0.0.1');
+    expect(refused.ofType('error').at(-1)?.code).toBe('rate_limited');
+    expect(refused.ofType('queue_state')).toEqual([]);
+    // One budget, not one per door.
+    h.send(refused, { type: 'create_room', name: 'P' });
+    expect(refused.ofType('error').at(-1)?.code).toBe('room_create_limit');
+    expect(join('10.0.0.2').ofType('queue_state')[0]?.status).toBe('queued');
+    h.advance(60_001);
+    expect(join('10.0.0.1').ofType('error')).toEqual([]);
+  });
+
+  it('tells the players who stay that someone left, and keeps their match open', () => {
+    const h = makeHarness();
+    const socks = [1, 2, 3].map((i) => h.connect(`10.0.0.${i}`).ws);
+    for (const ws of socks) h.send(ws, { type: 'join_queue', name: 'P', target: 3 });
+    h.send(socks[0]!, { type: 'leave_room' });
+    h.app.tickTurns();
+    for (const ws of socks.slice(1)) {
+      const room = ws.ofType('room_state').at(-1)!;
+      expect(room.locked).toBe(true);
+      expect(room.party.activity.at(-1)).toMatchObject({ kind: 'left', seat: 0 });
+      expect(ws.ofType('state_sync').at(-1)?.view.activeSeat).toBe(1);
+      expect(ws.ofType('turn_timeout')).toEqual([]);
+      expect(ws.ofType('error')).toEqual([]);
+    }
   });
 });

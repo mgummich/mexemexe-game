@@ -786,7 +786,10 @@ export class GameScene extends Phaser.Scene {
       // the server answers its reconnect with the room, not with a match (`game_over` went out
       // while the socket was down). The session decides whether that means the match is over.
       client.on('room_state', (msg) => {
-        if (this.online!.roomState(msg.locked).missedFinish) this.onOnlineMissedFinish();
+        if (this.online!.roomState(msg.locked).missedFinish) return this.onOnlineMissedFinish();
+        // Only mid-match: after the finish the results screen owns the news about who left.
+        const left = msg.locked ? this.online!.departure(msg.party.activity) : null;
+        if (left !== null) this.setOnlineNotice(t('online.activity.left', { name: left }), 4000);
       }),
       // Room seats on the wire, player indices in this scene — translated once, here.
       client.on('turn_timeout', (msg) => this.onOnlineTurnTimeout(msg.seat)),
