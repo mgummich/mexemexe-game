@@ -24,13 +24,12 @@ localization/ tutorial/ demo/ verification/                   ← support
 server/         authoritative room server (imports src/net/protocol + src/rules)
 ```
 
-`core/` is where the layering is weakest: it is a bucket of six roles rather
-than one layer, and four of its modules import *upward* into `ui/`,
-`cosmetics/`, `ai/` and `verification/` (settings→ui/helpers,
-persistence→cosmetics, pwa→verification; playlog's viewport read was removed in Wave
-2D). Treat "put it in
-core" as a smell, not a default — see
-[ARCHITECTURE_AUDIT.md](ARCHITECTURE_AUDIT.md) ARCH-009.
+`core/` holds six non-presentation roles (bus, settings, persistence, play log,
+lifecycle/haptics, PWA registration) and is forbidden by `tests/boundaries.test.ts`
+from importing presentation modules (`ui/`, `scenes/`, `cosmetics/`, `assets/`,
+`audio/`, `verification/`); its remaining cross-module imports are pinned downward
+to domain types and `localization/i18n` (see
+[ARCHITECTURE_AUDIT.md](ARCHITECTURE_AUDIT.md) ARCH-009).
 
 Three layers, top to bottom, for gameplay and for online alike:
 
@@ -67,10 +66,10 @@ legality.
 | `src/core` | `EventBus` (`events.ts`), settings + `localStorage` persistence, session play log, objective hints, results summary, error recovery, app sleep/resume, PWA registration |
 | `src/game-state` | `actions.ts`: the local gameplay-action vocabulary and the pure `applyGameAction`. `store.ts`: `GameStore`, the one mutable slot for the committed local `GameState`, which only `dispatch` replaces — it emits nothing and imports no bus, so an online client and a server could both hold one. `match.ts`: `LocalMatch`, the local match's application boundary (turn cycle, AI turn routing, per-instance notifications). `replay.ts`: the deterministic reproduction format (record, validate, run). `timing.ts`: the one timing domain every timed mode runs on — turn clock, Perfect Rhythm, the assists, personal clocks, Heat and Tempo — pure, with `now` passed in, shared by the server and the client (see [specs/speed-modes-timing.md](specs/speed-modes-timing.md)) |
 | `src/mexe-mode` | draft state: melds under edit, cards played from hand, undo/redo history |
-| `src/ai` | `observation.ts` (the seat's player view), `evaluate.ts` (the neutral comparison of legal candidates), `ai.ts` (`SimpleAi`, `RearrangerAi`, the four personalities and their presentation constants) |
+| `src/ai` | `observation.ts` (the seat's player view), `evaluate.ts` (the neutral comparison of legal candidates), `ai.ts` (`SimpleAi`, `RearrangerAi`, the four personalities and difficulty tiers; presentation constants live in `src/ui/ai-style.ts`) |
 | `src/net` | `protocol.ts` (shared wire types, redaction, boundary validation), `client.ts` (browser socket), `viewToState.ts` (server view → local-shaped state), `online-session.ts` (`OnlineSession`: the online match's application state and every policy over a server frame — staleness, desync/resync, seat-gap translation, missed-turn limit), `lobby.ts` (`LobbyMachine`: the explicit lobby state and its transitions), `errors.ts` |
 | `src/table` | table layout, snapping, zoom, tap destinations, the portrait editor layout |
-| `src/ui` | widgets, overlays, panels (settings, rules, pause), helper modes, regions, viewport, the online turn clock's readout arithmetic (`turn-clock.ts`, pure) |
+| `src/ui` | widgets, overlays, panels (settings, sectioned rules, pause), helper modes, AI personality presentation (`ai-style.ts`), regions, viewport, the online turn clock's readout arithmetic (`turn-clock.ts`, pure) |
 | `src/scenes` | Boot, Menu, Setup, Game, Online, Tutorial, Win |
 | `src/assets` | asset manifest, procedural fallbacks, card composition |
 | `src/audio` | SFX player and the streamed music playlist |
@@ -79,7 +78,7 @@ legality.
 | `src/tutorial` | scripted steps, fixture table, step director. `script.ts` carries the lesson's learning objectives, step by step |
 | `src/demo` | `?showcase=` scenarios used by the screenshot suite |
 | `src/verification` | `debug-api.ts` (`window.__MEXE__` shape and installation), `online-debug.ts` (the online surface, **built from** `OnlineSession`/`LobbyMachine` rather than assembled by them) — see [TESTING.md](TESTING.md) |
-| `server/` | `index.ts` process + HTTP health/metrics + socket dispatch + broadcast, `rooms.ts` room/turn authority, `connections.ts` socket registry and rate-limit windows, `matchmaking.ts` casual FIFO queue, `metrics.ts` counters + Prometheus text, `config.ts` env parsing, `log.ts` redacting logger |
+| `server/` | `index.ts` process + HTTP health/metrics + timers/signals, `app.ts` constructible protocol dispatcher + broadcaster + matchmaking/rate-limit coordinator, `rooms.ts` room/turn authority, `match-ledger.ts` per-match public round stats + privacy-scrubbed crash replay capture, `connections.ts` socket registry and rate-limit windows, `matchmaking.ts` casual FIFO queue, `metrics.ts` counters + Prometheus text, `config.ts` env parsing, `log.ts` redacting logger |
 
 ## Data model
 

@@ -23,7 +23,17 @@ installDebugApi();
 setLocale(settings.get().locale);
 playlog.attachAppEvents(bus);
 startMusic();
-initPwa();
+initPwa({
+  offlineText: () => t('offline.banner'),
+  updateText: () => `${t('update.available')} [${t('update.now')}]`,
+  bannerCss: ({ top, pointerEvents }) =>
+    plateCss({
+      anchor: `top:calc(${top}px + env(safe-area-inset-top))`,
+      z: DOM_LAYER.banner,
+      display: 'none',
+      pointerEvents,
+    }),
+});
 
 // The world is authored in view().w x view().h units (480x270 landscape, 270x480 portrait — see
 // src/ui/viewport.ts), but the canvas renders at RENDER_SCALE times that so sprites hit their

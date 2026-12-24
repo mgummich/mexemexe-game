@@ -97,6 +97,52 @@ describe('winning-move summary (ONLINE-25)', () => {
     const result = mgr.submitTurn(code, 0, room.rev, [{ id: 'm1', cardIds: triple.map((c) => c.id) }]);
     expect(result).toEqual({ ok: true, gameOver: true });
     expect(mgr.getWinningMove(code)).toEqual({ seat: 0, cardsPlayed: 3 });
+    expect(mgr.getMatchStats(code)).toEqual([
+      { seat: 0, turnsPlayed: 1, cardsPlayed: 3, draws: 0 },
+      { seat: 1, turnsPlayed: 0, cardsPlayed: 0, draws: 0 },
+    ]);
+  });
+
+  it('tracks draws, table-card rearrangements on the winning move, and resets stats on recycleForRematch', () => {
+    const { seed, triple } = seedWithTriple();
+    const clock = { t: 0 };
+    const { mgr, code } = startedRoom(clock, seed);
+
+    expect(mgr.drawEndTurn(code, 0, 1)).toEqual({ ok: true, gameOver: false });
+    expect(mgr.drawEndTurn(code, 1, 2)).toEqual({ ok: true, gameOver: false });
+
+    const room = mgr.getRoom(code)!;
+    // Put two of the triple on a committed meld 'old-meld' and leave the 3rd card in seat 0's hand,
+    // then confirm under a new meld id 'new-meld' so 2 table cards move and 1 hand card is played.
+    const [c0, c1, c2] = triple;
+    const keepIds = new Set(triple.map((c) => c.id));
+    const strip = <T extends { id: string }>(cards: readonly T[]): T[] => cards.filter((c) => !keepIds.has(c.id));
+    mgr.setStateForTest(code, {
+      ...room.state!,
+      table: [{ id: 'old-meld', cards: [c0!, c1!] }],
+      players: room.state!.players.map((p, idx) =>
+        idx === 0
+          ? { ...p, hand: [c2!] }
+          : { ...p, hand: strip(p.hand) },
+      ),
+      drawPile: [
+        ...strip(room.state!.drawPile),
+        ...strip(room.state!.players[0]!.hand),
+      ],
+    });
+
+    expect(mgr.submitTurn(code, 0, room.rev, [{ id: 'new-meld', cardIds: [c0!.id, c1!.id, c2!.id] }])).toEqual({
+      ok: true,
+      gameOver: true,
+    });
+    expect(mgr.getWinningMove(code)).toEqual({ seat: 0, cardsPlayed: 1, cardsMoved: 2 });
+    expect(mgr.getMatchStats(code)).toEqual([
+      { seat: 0, turnsPlayed: 2, cardsPlayed: 1, draws: 1 },
+      { seat: 1, turnsPlayed: 1, cardsPlayed: 0, draws: 1 },
+    ]);
+
+    mgr.recycleForRematch(code);
+    expect(mgr.getMatchStats(code)).toEqual([]);
   });
 });
 

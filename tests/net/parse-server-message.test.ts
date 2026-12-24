@@ -65,6 +65,20 @@ describe('parseServerMessage — every type accepts its well-formed frame', () =
     ['player_disconnected', { type: 'player_disconnected', seat: 0 }],
     ['player_reconnected', { type: 'player_reconnected', seat: 0 }],
     ['game_over', { type: 'game_over', winnerId: null, stalemate: true, view, winningMove: null }],
+    [
+      'game_over (with stats & cardsMoved)',
+      {
+        type: 'game_over',
+        winnerId: 'p0',
+        stalemate: false,
+        view,
+        winningMove: { seat: 0, cardsPlayed: 2, cardsMoved: 1 },
+        stats: [
+          { seat: 0, turnsPlayed: 5, cardsPlayed: 7, draws: 1 },
+          { seat: 1, turnsPlayed: 4, cardsPlayed: 3, draws: 2 },
+        ],
+      },
+    ],
     ['error', { type: 'error', code: 'invalid_token', message: 'expired' }],
     ['pong', { type: 'pong' }],
     ['player_reaction', { type: 'player_reaction', seat: 0, reaction: 'gg' }],
@@ -130,9 +144,21 @@ describe('parseServerMessage — malformed input is refused, never thrown', () =
     expect(rejected({ type: 'proposal_rejected', reqId: 'r1', reasons: Array.from({ length: 9 }, () => 'reason.staleRevision') })).toBe(true);
   });
 
-  it('refuses a game_over with a winning move the type cannot express', () => {
+  it('refuses a game_over with a winning move or stats payload the type cannot express', () => {
     expect(rejected({ type: 'game_over', winnerId: null, stalemate: false, view, winningMove: { seat: 9, cardsPlayed: 1 } })).toBe(true);
     expect(rejected({ type: 'game_over', winnerId: null, stalemate: false, view, winningMove: { seat: 0 } })).toBe(true);
+    expect(rejected({ type: 'game_over', winnerId: null, stalemate: false, view, winningMove: { seat: 0, cardsPlayed: 1, cardsMoved: -1 } })).toBe(true);
     expect(rejected({ type: 'game_over', winnerId: 7, stalemate: false, view, winningMove: null })).toBe(true);
+    expect(rejected({ type: 'game_over', winnerId: null, stalemate: true, view, winningMove: null, stats: 'bad' })).toBe(true);
+    expect(
+      rejected({
+        type: 'game_over',
+        winnerId: null,
+        stalemate: true,
+        view,
+        winningMove: null,
+        stats: [{ seat: 9, turnsPlayed: 1, cardsPlayed: 0, draws: 1 }],
+      }),
+    ).toBe(true);
   });
 });

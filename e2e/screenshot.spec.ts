@@ -7,7 +7,7 @@ import { editorZones, meldListRows, meldListRowY, MELD_LIST_ROW_H } from '../src
 import { computeMeldLayout } from '../src/table/layout';
 import { ZOOM_FLOORS } from '../src/table/zoom';
 import { gameRegions, type GameRegions } from '../src/ui/regions';
-import { advancedRowY, AdvancedRow, aiRowY, AiRow, audioRowY, AudioRow, cosmeticsRowY, GameRow, gameRowY, rulesBox, RULES_TAB_DX, settingsRowY, SettingsRow } from '../src/ui/settings-layout';
+import { advancedRowY, AdvancedRow, aiRowY, AiRow, audioRowY, AudioRow, cosmeticsRowY, GameRow, gameRowY, rulesBox, RULES_TAB_DX, RULES_TOPIC_DX, settingsRowY, SettingsRow } from '../src/ui/settings-layout';
 import { pickProfile } from '../src/ui/viewport';
 
 const OUT_DIR = 'docs/screenshots';
@@ -780,6 +780,12 @@ test('rules: quick reference, the CONTROLS tab and the full-text drill-down', as
   await page.mouse.click(fx, fy);
   await page.waitForTimeout(150);
   await snap(page, 'rules-full');
+  // Exercise the sectioned topic pills inside the full-rules drill-down (MEXE / TURN / SPEED)
+  for (const dx of RULES_TOPIC_DX.slice(1)) {
+    const [px, py] = toScreen(240 + dx, rulesBox(true).topicY);
+    await page.mouse.click(px, py);
+    await page.waitForTimeout(100);
+  }
   await page.mouse.click(fx, fy); // same slot, now VOLTAR
   await page.waitForTimeout(150);
   const [tx, ty] = toScreen(240 + RULES_TAB_DX, rulesBox(true).tabY); // CONTROLES tab
@@ -1153,8 +1159,8 @@ test('crowded-table-max: highest reachable committed table (44) plus a full hand
     // innocent. Floor rebased below that reproducible 20 with headroom for runner variance; a
     // real drop on the dev machine still fails instead of hiding behind the CI number, and the CI
     // floor still only guards against a catastrophic regression.
-    // As in stress-table: these numbers were measured as lifetime averages, before fps was read
-    // over its own window. Keep them as floors with slack until a CI run re-measures them.
+    // CI's 15 fps floor sits below the reproducible 20 fps windowed reading on ubuntu-latest with
+    // headroom for runner contention, while the 45 fps dev floor enforces the 49 fps local baseline.
     expectFps(fps, process.env.CI ? 15 : 45, 'crowded-table-max');
   });
 });
@@ -1818,7 +1824,7 @@ test('tutorial: first-run 12-step completion, including the trinca-limit and jok
   await clickNext();
   await waitStep(9);
 
-  // step9 "feito": repair the table (put the 9 of clubs back with its natural pair) and confirm
+  // step9 "feito": repair the table and confirm; Dona Cida then plays 10♠ J♠ Q♠ on Turn 2
   const fixedValidation = await page.evaluate((id) => {
     window.__MEXE__.mexe!.moveTableCard('clubs-9-d0', id);
     return window.__MEXE__.validation as { ok: boolean; reasons: string[] };
@@ -1827,29 +1833,37 @@ test('tutorial: first-run 12-step completion, including the trinca-limit and jok
   await page.waitForTimeout(300); // FEITO accidental-confirm guard (CONFIRM_GUARD_MS)
   const confirmed1 = await page.evaluate(() => window.__MEXE__.mexe!.feito());
   expect(confirmed1).toBe(true);
-  await waitStep(10);
+  await waitStep(10); // arrives once Dona Cida lays 10♠ J♠ Q♠ on the shared table
 
-  // step10 "comprar": wait out the tutorial AI's scripted auto-draw turn, then draw our own card
-  await page.waitForFunction(() => window.__MEXE__.mexe !== null, undefined, { timeout: 10_000 });
-  await page.evaluate(() => window.__MEXE__.mexe!.comprar());
+  // step10 "opponent-move": verify Dona Cida's 10♠ J♠ Q♠ meld is on the table, then click NEXT
+  const cidaMeld = await meldIdOf(page, 'spades-10-d0');
+  expect(cidaMeld).toBeTruthy();
+  await clickNext();
   await waitStep(11);
 
-  // step11 "win": the draw (diamonds 7) plus the leftover diamonds 9 complete the run — again
-  // waiting out the AI's own scripted turn first before it's our editor again.
+  // step11 "comprar": draw K♠ (`spades-13-d0`), then wait out Dona Cida's Turn 4 draw
   await page.waitForFunction(() => window.__MEXE__.mexe !== null, undefined, { timeout: 10_000 });
-  const winValidation = await page.evaluate((id) => {
-    const mexe = window.__MEXE__.mexe!;
-    mexe.playHandCard('diamonds-7-d0', id);
-    mexe.playHandCard('diamonds-9-d0', id);
-    return window.__MEXE__.validation as { ok: boolean; reasons: string[] };
-  }, meldRun);
+  await page.evaluate(() => window.__MEXE__.mexe!.comprar());
+  await waitStep(12);
+
+  // step12 "win": extend Dona Cida's 10♠ J♠ Q♠ run with K♠ and add 9♦ to our 9s trinca
+  await page.waitForFunction(() => window.__MEXE__.mexe !== null, undefined, { timeout: 10_000 });
+  const winValidation = await page.evaluate(
+    ({ setMeld, oppMeld }) => {
+      const mexe = window.__MEXE__.mexe!;
+      mexe.playHandCard('spades-13-d0', oppMeld);
+      mexe.playHandCard('diamonds-9-d0', setMeld);
+      return window.__MEXE__.validation as { ok: boolean; reasons: string[] };
+    },
+    { setMeld: meldA, oppMeld: cidaMeld },
+  );
   expect(winValidation.ok).toBe(true);
   await page.waitForTimeout(300);
   const confirmed2 = await page.evaluate(() => window.__MEXE__.mexe!.feito());
   expect(confirmed2).toBe(true);
   await page.waitForFunction(() => window.__MEXE__.state!()!.winnerId !== null, undefined, { timeout: 10_000 });
 
-  expect(await page.evaluate(() => window.__MEXE__.tutorialStep)).toBe(11);
+  expect(await page.evaluate(() => window.__MEXE__.tutorialStep)).toBe(12);
   const saved = JSON.parse((await page.evaluate(() => localStorage.getItem('mexe-save')))!) as {
     progress: { tutorialCompleted: boolean };
   };

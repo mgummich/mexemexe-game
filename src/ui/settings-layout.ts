@@ -187,6 +187,12 @@ const RULES_CONTENT_H = 140;
 /** Horizontal offset of each rules tab from the panel centre (BASICS left, CONTROLS right). */
 export const RULES_TAB_DX = 46;
 
+/** Topic pills inside the full-rules drill-down view, spaced 58 units apart (>= 34 touch floor). */
+export const RULES_TOPICS = ['melds', 'mexe', 'turn', 'speed'] as const;
+export type RulesTopic = (typeof RULES_TOPICS)[number];
+export const RULES_TOPIC_W = 54;
+export const RULES_TOPIC_DX = [-87, -29, 29, 87] as const;
+
 /** Button height in the rules panel — a real 24-unit tap target on a coarse pointer. */
 export function rulesBtnH(): number {
   return controlH('compact', view().touch);
@@ -195,22 +201,29 @@ export function rulesBtnH(): number {
 /** Rules panel box; `hasSecondary` is the extra footer button (full-rules drill-down / back). */
 export function rulesBox(hasSecondary: boolean): {
   h: number; top: number; tabY: number; contentTop: number; contentAreaH: number;
+  topicY: number; topicContentTop: number; topicAreaH: number;
   secondaryY: number; closeY: number;
 } {
   const btnH = rulesBtnH();
   const tabsH = btnH + 6;
+  const topicBarH = btnH + 6;
   const footerH = btnH + 10 + (hasSecondary ? btnH + 4 : 0);
   const h = Math.round(Math.min(
     view().h - 16,
     RULES_TITLE_H + tabsH + RULES_CONTENT_H * settings.fontScale() + footerH,
   ));
   const top = cy() - h / 2;
+  const contentTop = top + RULES_TITLE_H + tabsH;
+  const contentAreaH = h - RULES_TITLE_H - tabsH - footerH;
   return {
     h,
     top,
     tabY: top + RULES_TITLE_H + tabsH / 2 - 3,
-    contentTop: top + RULES_TITLE_H + tabsH,
-    contentAreaH: h - RULES_TITLE_H - tabsH - footerH,
+    contentTop,
+    contentAreaH,
+    topicY: contentTop + btnH / 2 + 1,
+    topicContentTop: contentTop + topicBarH,
+    topicAreaH: contentAreaH - topicBarH,
     secondaryY: top + h - footerH + btnH / 2 + 2,
     closeY: top + h - btnH / 2 - 6,
   };

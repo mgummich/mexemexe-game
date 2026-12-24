@@ -834,6 +834,15 @@ interface PlayerReconnectedMsg {
 export interface WinningMove {
   seat: number;
   cardsPlayed: number;
+  /** Public table cards moved across melds on the winning turn (omitted when 0). */
+  cardsMoved?: number;
+}
+/** Public aggregate per-seat round counters for the post-match summary (no card identities). */
+export interface SeatMatchStats {
+  seat: number;
+  turnsPlayed: number;
+  cardsPlayed: number;
+  draws: number;
 }
 export interface GameOverMsg {
   v: number;
@@ -843,6 +852,8 @@ export interface GameOverMsg {
   view: GameView;
   /** Null on a stalemate, or when the match ended on a move the server did not attribute. */
   winningMove: WinningMove | null;
+  /** Optional per-seat round stats (`turnsPlayed`, `cardsPlayed`, `draws`). */
+  stats?: SeatMatchStats[];
 }
 /** A preset reaction relayed from `seat` to the rest of the room. The server re-emits its own
  * validated value — a client's payload is never echoed through. */
@@ -1215,10 +1226,32 @@ export function parseServerMessage(raw: string): ServerMessage | null {
       if (o.winnerId !== null && !isStr(o.winnerId)) return null;
       if (typeof o.stalemate !== 'boolean' || !isGameView(o.view)) return null;
       const move = o.winningMove;
-      if (move !== null && !(isObj(move) && isSeat(move.seat) && isCount(move.cardsPlayed, MAX_VIEW_CARDS))) return null;
+      if (
+        move !== null &&
+        !(
+          isObj(move) &&
+          isSeat(move.seat) &&
+          isCount(move.cardsPlayed, MAX_VIEW_CARDS) &&
+          (move.cardsMoved === undefined || isCount(move.cardsMoved, MAX_VIEW_CARDS))
+        )
+      ) {
+        return null;
+      }
+      const isSeatMatchStats = (s: unknown): s is SeatMatchStats =>
+        isObj(s) &&
+        isSeat(s.seat) &&
+        isCount(s.turnsPlayed, 10_000) &&
+        isCount(s.cardsPlayed, MAX_VIEW_CARDS) &&
+        isCount(s.draws, MAX_VIEW_CARDS);
+      if (o.stats !== undefined && !isArrayOf(o.stats, isSeatMatchStats, MAX_SEATS)) return null;
       return {
-        v: PROTOCOL_VERSION, type: 'game_over', winnerId: o.winnerId, stalemate: o.stalemate,
-        view: o.view, winningMove: move as WinningMove | null,
+        v: PROTOCOL_VERSION,
+        type: 'game_over',
+        winnerId: o.winnerId,
+        stalemate: o.stalemate,
+        view: o.view,
+        winningMove: move as WinningMove | null,
+        ...(o.stats === undefined ? {} : { stats: o.stats }),
       };
     }
     case 'player_reaction': {

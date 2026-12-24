@@ -1,4 +1,3 @@
-import { helperFlags as computeHelperFlags, type HelperFlags } from '../ui/helpers';
 import { clearSave, loadSave, storeSave, type Cosmetics, type HelperMode, type Progress, type Save, type Settings } from './persistence';
 
 export type { Settings };
@@ -77,9 +76,5 @@ export const settings = {
   },
   helperMode(): HelperMode {
     return save.settings.helperMode;
-  },
-  /** Display-only UI flags for the current helper mode — never gates rule legality. */
-  helperFlags(): HelperFlags {
-    return computeHelperFlags(save.settings.helperMode);
   },
 };

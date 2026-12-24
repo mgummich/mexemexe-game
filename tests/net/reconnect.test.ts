@@ -279,6 +279,20 @@ describe('OR-19/OR-22/OR-23 resume and orientation', () => {
     expect(client.getStatus()).toBe('closed');
   });
 
+  it('retryNow is a no-op while offline so foreground resumes do not burn the retry budget', () => {
+    const client = droppedClient();
+    const budget = client.reconnectAttemptsLeft();
+    fakeNavigator.onLine = false;
+    fireConnectivity('offline');
+    client.retryNow();
+    client.retryNow();
+    expect(client.reconnectAttemptsLeft()).toBe(budget);
+    expect(opened).toHaveLength(1);
+    fakeNavigator.onLine = true;
+    fireConnectivity('online');
+    expect(opened).toHaveLength(2);
+  });
+
   it('OR-22 a resume while connected opens no second socket', () => {
     const client = new NetClient();
     client.connect();

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { AI_SPEED_SCALE, createAi, DIFFICULTIES, RearrangerAi, SEARCH_BUDGET_TRIALS, SimpleAi } from '../src/ai/ai';
+import { createAi, DIFFICULTIES, RearrangerAi, SEARCH_BUDGET_TRIALS, SimpleAi } from '../src/ai/ai';
+import { AI_SPEED_SCALE } from '../src/ui/ai-style';
 import { compareByBaseEvaluation, evaluateDraft, type CandidateFeatures } from '../src/ai/evaluate';
 import { observeForAi } from '../src/ai/observation';
 import { t } from '../src/localization/i18n';

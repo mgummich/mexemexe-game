@@ -3,5 +3,23 @@
 # (npm run verify, npm run verify:cross) take ~90s and run in CI instead.
 # Enable with: git config core.hooksPath .githooks
 set -e
+
+# Git passes "<local-ref> <local-oid> <remote-ref> <remote-oid>" lines on stdin.
+# Skip lint/test when every pushed ref is a deletion (all-zero local OID).
+if [ ! -t 0 ]; then
+  saw_ref=0
+  saw_update=0
+  while read -r _local_ref local_oid _remote_ref _remote_oid; do
+    [ -z "$local_oid" ] && continue
+    saw_ref=1
+    case "$local_oid" in
+      *[!0]*) saw_update=1 ;;
+    esac
+  done
+  if [ "$saw_ref" = 1 ] && [ "$saw_update" = 0 ]; then
+    exit 0
+  fi
+fi
+
 npm run lint
 npm run test

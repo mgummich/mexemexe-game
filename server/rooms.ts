@@ -22,11 +22,17 @@ import {
   IDLE_CLOCK, assistStateFor, borrowTime, enterLastBreath, expired, grantBonus, msLeft, startTurn,
   useFreeze, usePanic, type AssistState, type TurnClock,
 } from '../src/game-state/timing';
+import type { Replay } from '../src/game-state/replay';
 import { displayName } from './display-name';
+import {
+  appendActivity, appendMatchHistory, buildScrubbedCrashReplay, countMovedTableCards, createMatchLedger,
+  ledgerStatsBySeat, recordConfirmedLedgerTurn, recordDrawnLedgerTurn,
+  type MatchLedger, type SeatRoundStats,
+} from './match-ledger';
 import { assistsOf, chargeSeat, creditSeat, isTimeAttack, turnBudgetMs } from './speed-rules';
 import { DEFAULT_RULES, RulesError } from '../src/rules/types';
 import {
-  buildView, DEFAULT_ROOM_SETTINGS, DEFAULT_ROOM_VISIBILITY, MAX_ACTIVITY, MAX_MATCH_HISTORY,
+  buildView, DEFAULT_ROOM_SETTINGS, DEFAULT_ROOM_VISIBILITY,
   MAX_ROOM_LISTINGS, MAX_SEATS, normalizeRoomSettings, REACTION_COOLDOWN_MS, ROOM_CODE_LENGTH,
   TIMER_PRESETS,
   type ActivityEvent, type ActivityKind, type GameView, type MatchSummary, type PartyState,
@@ -171,6 +177,7 @@ interface RoomInternal {
   /** True once the current match's result has been recorded. The single guard that makes a
    * duplicate finish — a second broadcast, a retried tick — unable to award a second win. */
   resultRecorded: boolean;
+  ledger: MatchLedger | null;
 }
 
 type CreateRoomResult =
@@ -237,6 +244,7 @@ function newSeat(seat: number, name: string, token: string): Seat {
 
 export class RoomManager {
   private rooms = new Map<string, RoomInternal>();
+  private crashedReplays = new Map<string, Replay>();
   private readonly now: () => number;
   private readonly genCode: () => string;
   private readonly genToken: () => string;
@@ -259,46 +267,22 @@ export class RoomManager {
     return this.rooms.size;
   }
 
-  /**
-   * Append one public event to the room's feed, oldest dropped past MAX_ACTIVITY.
-   *
-   * Everything here is already public in a room payload — a seat, a display name, a preset
-   * reaction id. Nothing that identifies a card, a hand, a token or a connection is representable
-   * in an `ActivityEvent` at all, which is the point of the type being closed: privacy is a
-   * property of the shape, not of every call site remembering to be careful.
-   */
+  /** Append one public event to the room's bounded activity feed (privacy-closed shape). */
   private note(room: RoomInternal, kind: ActivityKind, seat: Seat | null, reaction?: ReactionId): void {
-    const event: ActivityEvent = {
-      seq: ++room.activitySeq,
-      kind,
-      ...(seat ? { seat: seat.seat, name: seat.name } : {}),
-      ...(reaction ? { reaction } : {}),
-    };
-    room.activity.push(event);
-    if (room.activity.length > MAX_ACTIVITY) room.activity.splice(0, room.activity.length - MAX_ACTIVITY);
+    appendActivity(room.activity, ++room.activitySeq, kind, seat, reaction);
   }
 
-  /**
-   * Record the finished match exactly once: one session win for the winner, one history entry,
-   * one feed line. `resultRecorded` is the whole guard — a second game_over broadcast, a retried
-   * tick, or a caller that recycles twice all find it already set and change nothing.
-   *
-   * A win goes to the seat that holds the winning player id *now*. A winner who left between the
-   * final turn and this call simply scores nothing; the history entry still names them, because
-   * the match still happened.
-   */
+  /** Record a finished match once (`resultRecorded` guards duplicate game_over/tick/recycle calls). */
   private recordResult(room: RoomInternal): void {
     const state = room.state;
     if (room.resultRecorded || !state || state.phase !== 'finished') return;
     room.resultRecorded = true;
-    // Same definition the game_over broadcast uses: nobody emptied a hand, so the draw pile ran
-    // out and the fewest-cards rule picked the winner.
     const stalemate = !state.players.some((p) => p.hand.length === 0);
     const winnerIndex = state.players.findIndex((p) => p.id === state.winnerId);
     const winnerSeat = winnerIndex === -1 ? null : room.matchSeats[winnerIndex] ?? null;
     const winner = winnerSeat === null ? null : room.seats[winnerSeat];
     if (winner) winner.wins += 1;
-    room.history.push({
+    appendMatchHistory(room.history, {
       matchId: room.matchId ?? '',
       seq: room.matchSeq,
       winnerSeat,
@@ -306,9 +290,6 @@ export class RoomManager {
       stalemate,
       durationSec: Math.max(0, Math.round((this.now() - room.matchStartedAt) / 1000)),
     });
-    if (room.history.length > MAX_MATCH_HISTORY) {
-      room.history.splice(0, room.history.length - MAX_MATCH_HISTORY);
-    }
     this.note(room, stalemate ? 'stalemate' : 'won', winner ?? null);
   }
 
@@ -362,6 +343,7 @@ export class RoomManager {
       matchmade: false,
       resultRecorded: false,
       matchSeats: [],
+      ledger: null,
     };
     this.rooms.set(code, room);
     this.note(room, 'joined', seat);
@@ -661,6 +643,7 @@ export class RoomManager {
       occupied.map((seatData) => ({ name: seatData.name, isAi: false })),
       DEFAULT_RULES,
     );
+    room.ledger = createMatchLedger(room.state);
     room.rev = 1;
     room.lastActivityAt = this.now();
     // A fresh match identity, so every client can tell this deal from the one it replaced, and a
@@ -762,12 +745,14 @@ export class RoomManager {
       if (!check.ok) return { ok: false, reasons: check.reasons };
 
       const next = applyConfirmedTurn(state, draft);
-      // Hand counts are public in every view, so their difference is public too — this is the
-      // whole "how did they finish" summary, with no card identity in it.
+      const cardsPlayed = state.players[me]!.hand.length - next.players[me]!.hand.length;
+      const cardsMoved = countMovedTableCards(state.table, draft.melds);
       if (next.phase === 'finished') {
-        room.winningMove = { seat, cardsPlayed: state.players[me]!.hand.length - next.players[me]!.hand.length };
+        room.winningMove = { seat, cardsPlayed, ...(cardsMoved > 0 ? { cardsMoved } : {}) };
       }
-      return this.commitTurn(room, seat, next);
+      const res = this.commitTurn(room, seat, next);
+      recordConfirmedLedgerTurn(room.ledger, me, melds, cardsPlayed);
+      return res;
     } finally {
       room.processing = false;
     }
@@ -781,7 +766,9 @@ export class RoomManager {
     room.processing = true;
     try {
       const next = drawAndEndTurn(state);
-      return this.commitTurn(room, seat, next);
+      const res = this.commitTurn(room, seat, next);
+      recordDrawnLedgerTurn(room.ledger, state.activePlayerIndex);
+      return res;
     } finally {
       room.processing = false;
     }
@@ -854,6 +841,7 @@ export class RoomManager {
       try {
         const next = timerExpireTurn(state);
         assertConservation(next);
+        recordDrawnLedgerTurn(room.ledger, state.activePlayerIndex);
         room.state = next;
         room.rev += 1;
         room.lastActivityAt = t;
@@ -878,10 +866,8 @@ export class RoomManager {
         }
         advanced.push({ code, gameOver: finished, timedOut: seat });
       } catch (err) {
-        // Reaching here means a server invariant did not hold (assertConservation) or a rules
-        // transition threw on state this process built — a bug, never player input. The room is
-        // dropped so nothing keeps playing on it, and `error` is handed to the caller so the
-        // failure is logged rather than disappearing into a `crashed` boolean.
+        // Server invariant failure (never player input): capture scrubbed replay and drop corrupt room.
+        if (room.ledger) this.crashedReplays.set(code, buildScrubbedCrashReplay(room.ledger));
         this.rooms.delete(code);
         advanced.push({ code, gameOver: false, crashed: true, error: err });
       }
@@ -893,6 +879,25 @@ export class RoomManager {
    * that ended by timeout rather than by a play). */
   getWinningMove(code: string): WinningMove | null {
     return this.rooms.get(code)?.winningMove ?? null;
+  }
+
+  getMatchStats(code: string): SeatRoundStats[] {
+    const room = this.rooms.get(code);
+    return room ? ledgerStatsBySeat(room.ledger, room.matchSeats) : [];
+  }
+
+  takeCrashReplay(code: string): Replay | null {
+    const replay = this.crashedReplays.get(code) ?? null;
+    this.crashedReplays.delete(code);
+    return replay;
+  }
+
+  crashRoom(code: string): Replay | null {
+    const room = this.rooms.get(code);
+    if (!room) return null;
+    const replay = room.ledger ? buildScrubbedCrashReplay(room.ledger) : null;
+    this.rooms.delete(code);
+    return replay;
   }
 
   /**
@@ -919,6 +924,7 @@ export class RoomManager {
     room.matchId = null;
     room.matchSeats = [];
     room.winningMove = null;
+    room.ledger = null;
     room.clock = IDLE_CLOCK;
     room.seatClocks = [];
     room.panic = [];
@@ -1024,7 +1030,9 @@ export class RoomManager {
    */
   setStateForTest(code: string, state: GameState): void {
     const room = this.rooms.get(code);
-    if (room) room.state = state;
+    if (!room) return;
+    room.state = state;
+    if (!room.ledger) room.ledger = createMatchLedger(state);
   }
 
   /** Remove rooms with no seats, every seat disconnected past grace, or — only when nobody is

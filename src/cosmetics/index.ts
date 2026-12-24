@@ -3,6 +3,17 @@
  * classes/factories. Persistence lives in core/persistence.ts; UI in ui/cosmetics-panel.ts.
  */
 
+import {
+  AVATAR_IDS,
+  CARD_BACK_IDS,
+  DEFAULT_AVATAR,
+  DEFAULT_CARD_BACK,
+  DEFAULT_TABLE_THEME,
+  TABLE_THEME_IDS,
+} from '../core/persistence';
+
+export { DEFAULT_AVATAR, DEFAULT_CARD_BACK, DEFAULT_TABLE_THEME };
+
 export interface CosmeticOption {
   id: string;
   /** Phaser texture key this option renders (matches assets/manifest.ts keys). */
@@ -11,34 +22,23 @@ export interface CosmeticOption {
   labelKey: string;
 }
 
-export const TABLE_THEMES: CosmeticOption[] = [
-  { id: 'boteco', textureKey: 'bg-boteco', labelKey: 'cosmetics.table.boteco' },
-  { id: 'kitchen', textureKey: 'bg-kitchen', labelKey: 'cosmetics.table.kitchen' },
-  { id: 'quintal', textureKey: 'bg-quintal', labelKey: 'cosmetics.table.quintal' },
-  { id: 'feira', textureKey: 'bg-feira', labelKey: 'cosmetics.table.feira' },
-];
+export const TABLE_THEMES: CosmeticOption[] = TABLE_THEME_IDS.map((id) => ({
+  id,
+  textureKey: `bg-${id}`,
+  labelKey: `cosmetics.table.${id}`,
+}));
 
-export const CARD_BACKS: CosmeticOption[] = [0, 1, 2, 3, 4].map((i) => ({
-  id: `back-${i}`,
-  textureKey: `card-back-${i}`,
+export const CARD_BACKS: CosmeticOption[] = CARD_BACK_IDS.map((id, i) => ({
+  id,
+  textureKey: `card-${id}`,
   labelKey: `cosmetics.back.${i}`,
 }));
 
-export const AVATARS: CosmeticOption[] = [
-  { id: 'player', textureKey: 'avatar-player', labelKey: 'cosmetics.avatar.player' },
-  { id: 'cida', textureKey: 'avatar-cida', labelKey: 'cosmetics.avatar.cida' },
-  { id: 'juninho', textureKey: 'avatar-juninho', labelKey: 'cosmetics.avatar.juninho' },
-  { id: 'bia', textureKey: 'avatar-bia', labelKey: 'cosmetics.avatar.bia' },
-  { id: 'ze', textureKey: 'avatar-ze', labelKey: 'cosmetics.avatar.ze' },
-  { id: 'rosa', textureKey: 'avatar-rosa', labelKey: 'cosmetics.avatar.rosa' },
-  { id: 'tuca', textureKey: 'avatar-tuca', labelKey: 'cosmetics.avatar.tuca' },
-  { id: 'nina', textureKey: 'avatar-nina', labelKey: 'cosmetics.avatar.nina' },
-  { id: 'ivo', textureKey: 'avatar-ivo', labelKey: 'cosmetics.avatar.ivo' },
-];
-
-export const DEFAULT_TABLE_THEME = 'boteco';
-export const DEFAULT_CARD_BACK = 'back-0';
-export const DEFAULT_AVATAR = 'player';
+export const AVATARS: CosmeticOption[] = AVATAR_IDS.map((id) => ({
+  id,
+  textureKey: `avatar-${id}`,
+  labelKey: `cosmetics.avatar.${id}`,
+}));
 
 /** Unknown/removed ids (stale save, deleted catalog entry) fall back to `fallback` instead of crashing. */
 export function resolveCosmeticId(list: readonly CosmeticOption[], id: string, fallback: string): string {

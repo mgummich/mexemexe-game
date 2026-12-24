@@ -4,7 +4,7 @@
  * an exception the caller has to catch.
  */
 import { playlog } from '../core/playlog';
-import { onConnectivityChange } from '../core/pwa';
+import { isOffline, onConnectivityChange } from '../core/pwa';
 import { resolveWsUrl } from '../config';
 import { MAX_NAME_LENGTH, PROTOCOL_VERSION, parseServerMessage } from './protocol';
 import type {
@@ -433,7 +433,7 @@ export class NetClient {
    * a session token, or once the schedule is exhausted.
    */
   retryNow(): void {
-    if (this.explicitClose || !readToken()) return;
+    if (this.explicitClose || isOffline() || !readToken()) return;
     if (this.status === 'open' || this.status === 'connecting') return;
     if (this.reconnectAttempt >= RECONNECT_DELAYS_MS.length) return;
     this.clearReconnectTimer();

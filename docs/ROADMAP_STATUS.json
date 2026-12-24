@@ -1,6 +1,6 @@
 {
  "roadmapPath": "MexeMexe_Remaining_Roadmap_Detailed.md",
- "updated": "2026-09-20",
+ "updated": "2026-12-24",
  "current": {
   "wave": "12",
   "phase": "104 — Continuous Architecture & Quality Health",
@@ -143,13 +143,12 @@
   {
    "phase": "50 — Adaptive AI",
    "wave": "6C",
-   "status": "BLOCKED",
-   "result": "Not built. Nothing adaptive exists in the repo. Building it means player-pattern tracking, bounded policy adjustment, reset/persistence semantics and a privacy section — new gameplay machinery that AGENTS.md's product guardrails say needs an explicit request, and that works against the difficulty the player chose. The phase goal itself says 'optional'.",
-   "blockedOn": "product decision by the repository owner: build bounded adaptation, or close the phase as deliberately not-wanted",
-   "impactOnLaterPhases": "none found — Phase 51 completed without it; Phase 54 measures whatever exists; Phase 72 has less to review",
+   "status": "NO_CHANGE_REQUIRED",
+   "result": "Closed as deliberately not planned (aligned with docs/ROADMAP.md and AGENTS.md product guardrails). Difficulty tiers (Beginner / Casual / Smart / Expert) are explicit player-chosen settings over a deterministic neutral evaluator (D5); hidden adaptive scaling would silently override that choice and require player-pattern persistence.",
+   "impactOnLaterPhases": "none — explicit difficulty tiers cover skill scaling without hidden state",
    "critic": {
     "round": 0,
-    "result": "n/a — nothing implemented"
+    "result": "n/a — closed by product guardrail (D5, ROADMAP.md)"
    }
   },
   {
@@ -2171,7 +2170,11 @@
     },
     {
      "id": "P2-linux-baselines-missing",
-     "note": "Partly: the nightly job no longer fails for a missing baseline, and a dispatchable workflow produces and PRs them. Adoption is one run away and still needs a human to look."
+     "note": "Closed in PR #125: Linux visual baselines committed and bootstrap guard verified."
+    },
+    {
+     "id": "P3-pwa-offline-x-online-room",
+     "note": "Closed by e2e-pwa/online-room-offline.spec.ts and offline retryNow guard: active online room survives offline transition, parked retry budget, offline SW reload, and seat/revision recovery."
     }
    ]
   }

@@ -173,23 +173,22 @@ describe('architecture boundaries', () => {
     'src/core/intensity.ts -> ../rules/types',
     'src/core/objective.ts -> ../localization/i18n',
     'src/core/persistence.ts -> ../ai/ai',
-    'src/core/persistence.ts -> ../cosmetics',
     // The saved Blitz difficulty and its turn bounds are the timing domain's vocabulary; a second
     // copy of either here would be a second owner of what a difficulty means.
     'src/core/persistence.ts -> ../game-state/timing',
     'src/core/persistence.ts -> ../localization/i18n',
     'src/core/playlog.ts -> ../game-state/match',
-    'src/core/pwa.ts -> ../localization/i18n',
-    'src/core/pwa.ts -> ../ui/tokens',
     'src/core/results-summary.ts -> ../localization/i18n',
     'src/core/results-summary.ts -> ../rules/types',
-    'src/core/settings.ts -> ../ui/helpers',
   ];
 
-  it('src/core grows no new upward dependency', () => {
+  it('src/core grows no new upward dependency and never imports presentation', () => {
     const found = tsFiles(path.join(ROOT, 'src/core'))
       .flatMap((file) => imports(file).filter((spec) => spec.startsWith('../')).map((spec) => `${rel(file)} -> ${spec}`))
       .sort();
+    for (const edge of found) {
+      expect(/-> \.\.\/(ui|scenes|cosmetics|assets|audio|verification)(\/|$)/.test(edge), edge).toBe(false);
+    }
     expect(found).toEqual([...CORE_UPWARD].sort());
   });
 
@@ -265,7 +264,7 @@ describe('architecture boundaries', () => {
     for (const file of tsFiles(path.join(ROOT, 'server'))) {
       for (const spec of imports(file)) {
         if (!spec.startsWith('../src/')) continue;
-        const shared = /^\.\.\/src\/(rules\/|net\/protocol|game-state\/timing)/.test(spec);
+        const shared = /^\.\.\/src\/(rules\/|net\/protocol|game-state\/(timing|replay))/.test(spec);
         expect(`${rel(file)} imports ${spec}: ${shared}`).toBe(`${rel(file)} imports ${spec}: true`);
       }
     }

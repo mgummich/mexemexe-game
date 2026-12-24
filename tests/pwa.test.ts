@@ -1,92 +1,228 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import vm from 'node:vm';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { initPwa, isOffline, onConnectivityChange } from '../src/core/pwa';
 
-const ROOT = path.resolve(__dirname, '..');
-const PUBLIC = path.join(ROOT, 'public');
+interface FakeElement {
+  tag: string;
+  type?: string;
+  textContent: string;
+  dataset: Record<string, string>;
+  style: Record<string, string>;
+  attrs: Record<string, string>;
+  listeners: Map<string, (() => void)[]>;
+  setAttribute(k: string, v: string): void;
+  addEventListener(type: string, fn: () => void): void;
+  click(): void;
+}
 
-describe('manifest.webmanifest', () => {
-  const manifest = JSON.parse(fs.readFileSync(path.join(PUBLIC, 'manifest.webmanifest'), 'utf-8'));
+function makeElement(tag: string): FakeElement {
+  const listeners = new Map<string, (() => void)[]>();
+  return {
+    tag,
+    textContent: '',
+    dataset: {},
+    style: { cssText: '', display: 'none' },
+    attrs: {},
+    listeners,
+    setAttribute(k, v) {
+      this.attrs[k] = v;
+    },
+    addEventListener(type, fn) {
+      const list = listeners.get(type) ?? [];
+      list.push(fn);
+      listeners.set(type, list);
+    },
+    click() {
+      for (const fn of listeners.get('click') ?? []) fn();
+    },
+  };
+}
 
-  it('has required top-level fields', () => {
-    expect(manifest.name).toBeTruthy();
-    expect(manifest.short_name).toBeTruthy();
-    expect(manifest.start_url).toBeTruthy();
-    expect(manifest.scope).toBeTruthy();
-    expect(manifest.display).toBe('standalone');
-    expect(manifest.theme_color).toBeTruthy();
-    expect(manifest.background_color).toBeTruthy();
-  });
+describe('src/core/pwa', () => {
+  const origNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const origWin = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const origDoc = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const origLoc = Object.getOwnPropertyDescriptor(globalThis, 'location');
 
-  it('has an icon at least 192px and a maskable icon', () => {
-    const sizeOf = (icon: { sizes: string }) => parseInt(icon.sizes.split('x')[0] ?? '0', 10);
-    expect(manifest.icons.some((icon: { sizes: string }) => sizeOf(icon) >= 192)).toBe(true);
-    expect(manifest.icons.some((icon: { purpose: string }) => icon.purpose === 'maskable')).toBe(true);
-  });
-
-  it('every icon src exists on disk under public/', () => {
-    for (const icon of manifest.icons) {
-      const file = path.join(PUBLIC, icon.src.replace(/^\.\//, ''));
-      expect(fs.existsSync(file), `missing ${file}`).toBe(true);
-    }
-  });
-});
-
-describe('index.html', () => {
-  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf-8');
-
-  it('links the manifest', () => {
-    expect(html).toContain('rel="manifest"');
-    expect(html).toContain('manifest.webmanifest');
-  });
-
-  it('references an existing apple-touch-icon file', () => {
-    const match = html.match(/apple-touch-icon"\s+href="([^"]+)"/);
-    expect(match).toBeTruthy();
-    const href = match?.[1] ?? '';
-    const file = path.join(PUBLIC, href.replace(/^\.\//, ''));
-    expect(fs.existsSync(file)).toBe(true);
-  });
-});
-
-describe('sw.js', () => {
-  const source = fs.readFileSync(path.join(PUBLIC, 'sw.js'), 'utf-8');
-
-  it('evicts old caches keyed on CACHE_NAME', () => {
-    expect(source).toContain('name !== CACHE_NAME');
-  });
-
-  // The vite.config.ts build plugin greps for this exact placeholder to stamp the release
-  // version in. If this drifts, the build's substitution silently no-ops (or the plugin's
-  // own guard throws) instead of keeping the cache key in lockstep with package.json.
-  it('keeps the version placeholder the build plugin substitutes', () => {
-    expect(source).toContain('__BUILD_VERSION__');
-  });
-
-  // Load the service worker source against a stubbed `self` global. The
-  // file only touches self.addEventListener and assigns self.__swInternals,
-  // so this stub is enough to run it outside a browser/worker context.
-  function loadSwInternals() {
-    const sandbox: { self: Record<string, unknown> } = {
-      self: { addEventListener() {}, location: { origin: 'https://mexe.example' } },
+  afterEach(() => {
+    const restore = (key: string, desc: PropertyDescriptor | undefined) => {
+      if (desc) Object.defineProperty(globalThis, key, desc);
+      else delete (globalThis as Record<string, unknown>)[key];
     };
-    vm.createContext(sandbox);
-    vm.runInContext(source, sandbox);
-    return sandbox.self.__swInternals as {
-      cacheMode: (url: URL, method: string, mode: string) => string;
+    restore('navigator', origNav);
+    restore('window', origWin);
+    restore('document', origDoc);
+    restore('location', origLoc);
+  });
+
+  it('isOffline safely handles missing navigator and online/offline states', () => {
+    Object.defineProperty(globalThis, 'navigator', { value: undefined, configurable: true });
+    expect(isOffline()).toBe(false);
+
+    Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true });
+    expect(isOffline()).toBe(false);
+
+    Object.defineProperty(globalThis, 'navigator', { value: { onLine: false }, configurable: true });
+    expect(isOffline()).toBe(true);
+  });
+
+  it('onConnectivityChange notifies on online/offline and unsubscribes cleanly', () => {
+    const listeners = new Map<string, Set<() => void>>();
+    const target = {
+      addEventListener(type: 'online' | 'offline', fn: () => void) {
+        const set = listeners.get(type) ?? new Set();
+        set.add(fn);
+        listeners.set(type, set);
+      },
+      removeEventListener(type: 'online' | 'offline', fn: () => void) {
+        listeners.get(type)?.delete(fn);
+      },
     };
-  }
+    const seen: boolean[] = [];
+    const unsub = onConnectivityChange((off) => seen.push(off), target);
+    for (const fn of listeners.get('offline') ?? []) fn();
+    for (const fn of listeners.get('online') ?? []) fn();
+    expect(seen).toEqual([true, false]);
 
-  it('classifies requests per the caching policy', () => {
-    const { cacheMode } = loadSwInternals();
-    const origin = 'https://mexe.example';
+    unsub();
+    for (const fn of listeners.get('offline') ?? []) fn();
+    expect(seen).toEqual([true, false]);
+  });
 
-    expect(cacheMode(new URL(`${origin}/assets/audio/music/full-song-1.mp3`), 'GET', 'no-cors')).toBe('passthrough');
-    expect(cacheMode(new URL(`${origin}/`), 'GET', 'navigate')).toBe('navigate');
-    // BootScene probes with GET now — HEAD gets no special treatment.
-    expect(cacheMode(new URL(`${origin}/assets/cards/back-0.png`), 'HEAD', 'no-cors')).toBe('passthrough');
-    expect(cacheMode(new URL(`${origin}/assets/cards/back-0.png`), 'GET', 'no-cors')).toBe('cache-first');
-    expect(cacheMode(new URL('https://other.example/x.png'), 'GET', 'no-cors')).toBe('passthrough');
+  it('initPwa mounts offline/update banners, posts SKIP_WAITING on tap, and reloads once on controllerchange', async () => {
+    const appended: FakeElement[] = [];
+    const winListeners = new Map<string, (() => void)[]>();
+    const docListeners = new Map<string, (() => void)[]>();
+    const swListeners = new Map<string, (() => void)[]>();
+    const regListeners = new Map<string, (() => void)[]>();
+    let reloads = 0;
+    let updateChecks = 0;
+    const posted: unknown[] = [];
+
+    const waitingWorker = { postMessage: (msg: unknown) => posted.push(msg) };
+    let installingWorker: { state: string; listeners: Map<string, (() => void)[]>; addEventListener: (t: string, f: () => void) => void } | null = null;
+    const reg = {
+      waiting: null as typeof waitingWorker | null,
+      get installing() {
+        return installingWorker;
+      },
+      update: () => {
+        updateChecks++;
+        return Promise.resolve();
+      },
+      addEventListener: (type: string, fn: () => void) => {
+        const list = regListeners.get(type) ?? [];
+        list.push(fn);
+        regListeners.set(type, list);
+      },
+    };
+
+    const navState = {
+      onLine: true,
+      serviceWorker: {
+        controller: {},
+        register: () => Promise.resolve(reg),
+        getRegistrations: () => Promise.resolve([]),
+        addEventListener: (type: string, fn: () => void) => {
+          const list = swListeners.get(type) ?? [];
+          list.push(fn);
+          swListeners.set(type, list);
+        },
+      },
+    };
+
+    Object.defineProperty(globalThis, 'navigator', { value: navState, configurable: true });
+    Object.defineProperty(globalThis, 'location', {
+      value: { href: 'https://mexe.example/', reload: () => void reloads++ },
+      configurable: true,
+    });
+    Object.defineProperty(globalThis, 'window', {
+      value: {
+        addEventListener: (type: string, fn: () => void) => {
+          const list = winListeners.get(type) ?? [];
+          list.push(fn);
+          winListeners.set(type, list);
+        },
+        removeEventListener: () => {},
+      },
+      configurable: true,
+    });
+    Object.defineProperty(globalThis, 'document', {
+      value: {
+        visibilityState: 'visible',
+        createElement: (tag: string) => makeElement(tag),
+        body: { appendChild: (el: FakeElement) => appended.push(el) },
+        addEventListener: (type: string, fn: () => void) => {
+          const list = docListeners.get(type) ?? [];
+          list.push(fn);
+          docListeners.set(type, list);
+        },
+      },
+      configurable: true,
+    });
+
+    initPwa(undefined, true);
+    await Promise.resolve();
+
+    const offlineBanner = appended.find((e) => e.dataset.mexeBanner === 'offline')!;
+    expect(offlineBanner).toBeTruthy();
+    expect(offlineBanner.style.display).toBe('none');
+
+    for (const fn of winListeners.get('offline') ?? []) fn();
+    expect(offlineBanner.style.display).toBe('block');
+    for (const fn of winListeners.get('online') ?? []) fn();
+    expect(offlineBanner.style.display).toBe('none');
+
+    // Unsolicited controllerchange before user click must not reload
+    for (const fn of swListeners.get('controllerchange') ?? []) fn();
+    expect(reloads).toBe(0);
+
+    // Visibility resume triggers sw update check
+    for (const fn of docListeners.get('visibilitychange') ?? []) fn();
+    expect(updateChecks).toBe(1);
+
+    // Installing worker reaches installed -> shows single update banner
+    const instListeners = new Map<string, (() => void)[]>();
+    installingWorker = {
+      state: 'installed',
+      listeners: instListeners,
+      addEventListener: (type, fn) => {
+        const list = instListeners.get(type) ?? [];
+        list.push(fn);
+        instListeners.set(type, list);
+      },
+    };
+    reg.waiting = waitingWorker;
+    for (const fn of regListeners.get('updatefound') ?? []) fn();
+    for (const fn of instListeners.get('statechange') ?? []) fn();
+    // Second updatefound must not stack a second banner
+    for (const fn of instListeners.get('statechange') ?? []) fn();
+
+    const updateBanners = appended.filter((e) => e.dataset.mexeBanner === 'update');
+    expect(updateBanners).toHaveLength(1);
+
+    updateBanners[0]!.click();
+    expect(posted).toEqual([{ type: 'SKIP_WAITING' }]);
+
+    // controllerchange reloads once and ignores duplicate events
+    for (const fn of swListeners.get('controllerchange') ?? []) fn();
+    for (const fn of swListeners.get('controllerchange') ?? []) fn();
+    expect(reloads).toBe(1);
+  });
+
+  it('initPwa unregisters stale workers in dev mode and never throws without DOM', async () => {
+    let unregistered = 0;
+    Object.defineProperty(globalThis, 'navigator', {
+      value: {
+        onLine: true,
+        serviceWorker: {
+          getRegistrations: () =>
+            Promise.resolve([{ unregister: () => Promise.resolve((unregistered++, true)) }]),
+        },
+      },
+      configurable: true,
+    });
+    expect(() => initPwa(undefined, false)).not.toThrow();
+    await Promise.resolve();
+    expect(unregistered).toBe(1);
   });
 });

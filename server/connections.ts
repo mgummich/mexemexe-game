@@ -10,7 +10,9 @@ import { isIP } from 'node:net';
 export interface Sock {
   readyState: number;
   send(data: string): void;
-  close(): void;
+  close(code?: number, reason?: string): void;
+  ping?(): void;
+  terminate?(): void;
 }
 
 /** WebSocket.OPEN per the WebSocket spec — both `ws` and browsers use 1. */

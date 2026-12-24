@@ -31,6 +31,8 @@ const pkgVersion = (
   JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, 'package.json'), 'utf-8')) as { version: string }
 ).version;
 
+const aiOutput = process.env.MEXE_OUTPUT === 'ai';
+
 export default defineConfig({
   base: './',
   // Single source for the build string shown in Settings > Advanced — package.json, never a
@@ -55,9 +57,10 @@ export default defineConfig({
   test: {
     include: ['tests/**/*.test.ts'],
     environment: 'node',
+    reporters: aiOutput ? ['dot'] : undefined,
     coverage: {
       provider: 'v8',
-      reporter: ['text', 'lcov', 'json-summary'],
+      reporter: aiOutput ? ['lcov', 'json-summary'] : ['text', 'lcov', 'json-summary'],
       // Only the modules the vitest suites actually import (see grep across tests/**).
       // src/scenes, src/ui, src/assets and main.ts are Phaser/browser glue exercised by
       // the Playwright suites instead.

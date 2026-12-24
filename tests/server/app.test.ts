@@ -1,0 +1,227 @@
+import { describe, expect, it } from 'vitest';
+import { PROTOCOL_VERSION, type ServerMessage } from '../../src/net/protocol';
+import { createServerApp } from '../../server/app';
+import { loadConfig, type Config } from '../../server/config';
+import { SOCK_OPEN, type Sock } from '../../server/connections';
+import { createLogger } from '../../server/log';
+import { freshCounters } from '../../server/metrics';
+
+class FakeSocket implements Sock {
+  readyState = SOCK_OPEN;
+  sent: ServerMessage[] = [];
+  closeCode: number | undefined;
+  closeReason: string | undefined;
+  pingCount = 0;
+  terminated = false;
+
+  send(data: string): void {
+    this.sent.push(JSON.parse(data) as ServerMessage);
+  }
+  close(code?: number, reason?: string): void {
+    this.closeCode = code;
+    this.closeReason = reason;
+    this.readyState = 3;
+  }
+  ping(): void {
+    this.pingCount++;
+  }
+  terminate(): void {
+    this.terminated = true;
+    this.readyState = 3;
+  }
+  last(): ServerMessage | undefined {
+    return this.sent[this.sent.length - 1];
+  }
+  ofType<T extends ServerMessage['type']>(type: T): Extract<ServerMessage, { type: T }>[] {
+    return this.sent.filter((m): m is Extract<ServerMessage, { type: T }> => m.type === type);
+  }
+}
+
+function makeHarness(overrides: Partial<Config> = {}) {
+  let clock = 1_000_000;
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const log = createLogger('debug', {
+    stdout: (l) => stdout.push(l),
+    stderr: (l) => stderr.push(l),
+  });
+  const counters = freshCounters();
+  const base = loadConfig({ MEXE_TEST_SEED: '42' });
+  const config: Config = { ...base, ...overrides };
+  const app = createServerApp<FakeSocket>({
+    config,
+    log,
+    counters,
+    now: () => clock,
+  });
+  const connect = (ip = '10.0.0.1') => {
+    const ws = new FakeSocket();
+    const conn = app.admitConnection(ws, ip);
+    return { ws, conn };
+  };
+  let reqSeq = 0;
+  const send = (ws: FakeSocket, msg: Record<string, unknown>) => {
+    app.handleRawMessage(ws, JSON.stringify({ v: PROTOCOL_VERSION, reqId: `req-${++reqSeq}`, ...msg }));
+  };
+  return {
+    app,
+    counters,
+    stdout,
+    stderr,
+    connect,
+    send,
+    advance: (ms: number) => {
+      clock += ms;
+    },
+  };
+}
+
+describe('server/app — constructible dispatcher & orchestration (ARCH-013)', () => {
+  it('enforces admission caps (origin, banned IP, per-IP cap, global cap)', () => {
+    const h = makeHarness({
+      allowedOrigins: ['https://mexe.example'],
+      bannedIps: ['10.0.0.9'],
+      maxConnectionsPerIp: 1,
+      maxConnections: 2,
+    });
+    expect(h.app.verifyOrigin('https://mexe.example')).toBe(true);
+    expect(h.app.verifyOrigin('https://evil.example')).toBe(false);
+    expect(h.counters.connectionsRejectedOrigin).toBe(1);
+
+    const banned = h.connect('10.0.0.9');
+    expect(banned.conn).toBeNull();
+    expect(banned.ws.closeCode).toBe(1008);
+    expect(h.counters.connectionsRejectedBanned).toBe(1);
+
+    const first = h.connect('10.0.0.1');
+    expect(first.conn).not.toBeNull();
+    const perIpBlocked = h.connect('10.0.0.1');
+    expect(perIpBlocked.conn).toBeNull();
+    expect(perIpBlocked.ws.closeCode).toBe(1013);
+    expect(h.counters.connectionsRejectedIpCap).toBe(1);
+
+    const second = h.connect('10.0.0.2');
+    expect(second.conn).not.toBeNull();
+    const globalBlocked = h.connect('10.0.0.3');
+    expect(globalBlocked.conn).toBeNull();
+    expect(globalBlocked.ws.closeCode).toBe(1013);
+    expect(h.counters.connectionsRejectedGlobalCap).toBe(1);
+
+    h.app.handleDisconnect(first.ws);
+    expect(h.app.healthSnapshot().connections).toBe(1);
+  });
+
+  it('handles ping, invalid frames, flood closing, and handler errors cleanly', () => {
+    const h = makeHarness();
+    const { ws } = h.connect();
+
+    h.send(ws, { v: PROTOCOL_VERSION, type: 'ping' });
+    expect(ws.last()).toEqual({ v: PROTOCOL_VERSION, type: 'pong' });
+
+    h.app.handleRawMessage(ws, '{not json');
+    expect(ws.last()?.type).toBe('error');
+
+    // Flood beyond 40 messages in one window closes with 1008
+    for (let i = 0; i < 45; i++) {
+      h.send(ws, { v: PROTOCOL_VERSION, type: 'ping' });
+    }
+    expect(ws.closeCode).toBe(1008);
+  });
+
+  it('drives room creation, listing, settings, visibility, match turns, resync, reconnect and rematch', () => {
+    const h = makeHarness();
+    const a = h.connect('10.0.0.1').ws;
+    const b = h.connect('10.0.0.2').ws;
+
+    h.send(a, { v: PROTOCOL_VERSION, type: 'create_room', name: 'Ana' });
+    const joinedA = a.ofType('room_joined')[0]!;
+    expect(joinedA.seat).toBe(0);
+    const code = joinedA.code;
+
+    h.send(a, { type: 'set_room_visibility', visibility: 'listed' });
+    h.send(b, { v: PROTOCOL_VERSION, type: 'list_rooms', reqId: 'r1' });
+    expect(b.ofType('room_list')[0]?.rooms.map((r) => r.code)).toContain(code);
+
+    h.send(b, { v: PROTOCOL_VERSION, type: 'join_room', code, name: 'Beto' });
+    const joinedB = b.ofType('room_joined')[0]!;
+    expect(joinedB.seat).toBe(1);
+
+    h.send(a, { v: PROTOCOL_VERSION, type: 'set_room_settings', settings: { preset: 'blitz' } });
+    h.send(a, { v: PROTOCOL_VERSION, type: 'reaction', reaction: 'gg' });
+    expect(b.ofType('player_reaction')[0]?.reaction).toBe('gg');
+
+    h.send(a, { v: PROTOCOL_VERSION, type: 'ready', ready: true });
+    h.send(b, { v: PROTOCOL_VERSION, type: 'ready', ready: true });
+    h.send(a, { v: PROTOCOL_VERSION, type: 'start_game' });
+
+    const startedA = a.ofType('game_started')[0]!;
+    expect(startedA.view.rev).toBe(1);
+
+    // Optional speed claims and draw turn
+    h.send(a, { v: PROTOCOL_VERSION, type: 'mexe_started' });
+    h.send(a, { v: PROTOCOL_VERSION, type: 'use_panic' });
+    h.send(a, { v: PROTOCOL_VERSION, type: 'use_freeze' });
+    const latestRev = a.ofType('state_sync').at(-1)?.view.rev ?? startedA.view.rev;
+    h.send(a, { v: PROTOCOL_VERSION, type: 'draw_end_turn', rev: latestRev });
+    expect(b.ofType('state_sync').at(-1)?.view.activeSeat).toBe(1);
+
+    // Resync and reconnect eviction
+    h.send(b, { v: PROTOCOL_VERSION, type: 'resync' });
+    const bReplacement = h.connect('10.0.0.2').ws;
+    h.send(bReplacement, { v: PROTOCOL_VERSION, type: 'reconnect', token: joinedB.token });
+    expect(b.ofType('error').some((e) => e.code === 'invalid_token')).toBe(true);
+    expect(bReplacement.ofType('state_sync').length).toBeGreaterThan(0);
+
+    // Leave closes running match
+    h.send(a, { v: PROTOCOL_VERSION, type: 'leave_room' });
+    expect(bReplacement.ofType('error').some((e) => e.code === 'room_closed')).toBe(true);
+  });
+
+  it('forms casual matches via queue, supports queue reconnect/cancel/expiry, heartbeat, ticks and shutdown', () => {
+    const h = makeHarness();
+    const q1 = h.connect('10.0.0.1').ws;
+    const q2 = h.connect('10.0.0.2').ws;
+
+    h.send(q1, { v: PROTOCOL_VERSION, type: 'join_queue', name: 'P1', target: 2 });
+    const qToken = q1.ofType('queue_state')[0]!.token!;
+    expect(qToken).toBeTruthy();
+
+    // Queue reconnect onto new socket before match forms
+    const q1New = h.connect('10.0.0.1').ws;
+    h.send(q1New, { v: PROTOCOL_VERSION, type: 'reconnect', token: qToken });
+    expect(q1New.ofType('queue_state')[0]?.status).toBe('queued');
+
+    // Second player forms match immediately
+    h.send(q2, { v: PROTOCOL_VERSION, type: 'join_queue', name: 'P2', target: 2 });
+    expect(q1New.ofType('game_started').length).toBe(1);
+    expect(q2.ofType('game_started').length).toBe(1);
+
+    // Casual turn budget is 90s; first tick enters Last Breath (or expires), second tick fires turn_timeout
+    h.advance(95_000);
+    h.app.tickTurns();
+    h.advance(15_000);
+    h.app.tickTurns();
+    expect(q1New.ofType('turn_timeout').length + q2.ofType('turn_timeout').length).toBeGreaterThan(0);
+
+    // Queue expiry + sweep + heartbeat + metrics + shutdown
+    const q3 = h.connect('10.0.0.3').ws;
+    h.send(q3, { v: PROTOCOL_VERSION, type: 'join_queue', name: 'P3', target: 4 });
+    h.advance(200_000);
+    h.app.sweep();
+    expect(q3.ofType('queue_state').at(-1)?.status).toBe('expired');
+
+    // First heartbeat probes live sockets; q2 answers pong while q3 does not and is terminated
+    h.app.heartbeat();
+    expect(q3.pingCount).toBe(1);
+    h.app.markAlive(q2);
+    h.app.heartbeat();
+    expect(q3.terminated).toBe(true);
+    expect(q2.terminated).toBe(false);
+
+    const metrics = h.app.renderAppMetrics({ heapUsed: 1024, rss: 2048 });
+    expect(metrics).toContain('mexemexe_matches_formed_total 1');
+
+    h.app.shutdownConnections();
+    expect(q2.ofType('error').some((e) => e.code === 'server_shutdown')).toBe(true);
+  });
+});

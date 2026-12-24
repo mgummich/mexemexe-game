@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TutorialDirector } from '../src/tutorial/director';
 import { TUTORIAL_STEPS } from '../src/tutorial/script';
-import { buildTutorialState } from '../src/tutorial/fixture';
+import { buildTutorialState, TUTORIAL_OPPONENT_MELD_IDS, tutorialOpponentAction } from '../src/tutorial/fixture';
 import { DraftEditor } from '../src/mexe-mode/draft';
 import { analyzeMeld, applyConfirmedTurn, drawAndEndTurn, getInvalidMeldReasons } from '../src/rules/rules';
 import { applyGameAction } from '../src/game-state/actions';
@@ -16,7 +16,7 @@ import { getLocale, setLocale, t } from '../src/localization/i18n';
  * without needing a browser.
  */
 describe('interactive tutorial script', () => {
-  it('completes all 12 steps and ends in a win, respecting the allow-list at every step', () => {
+  it('completes all 13 multi-turn steps (including opponent table play) and ends in a win', () => {
     let state: GameState = buildTutorialState();
     const dir = new TutorialDirector();
     let editor: DraftEditor | null = new DraftEditor(state);
@@ -98,38 +98,61 @@ describe('interactive tutorial script', () => {
     dir.next();
     expect(dir.stepIndex).toBe(9);
 
-    // step 10: put it back and FEITO
+    // step 10: put it back and FEITO, then Dona Cida plays 10♠ J♠ Q♠ on Turn 2
     editor.moveTableCard('clubs-9-d0', setMeldId);
     expect(editor.canConfirm().ok).toBe(true);
     expect(dir.isAllowed({ type: 'feito' })).toBe(true);
     state = applyConfirmedTurn(state, editor.getDraft());
     editor = null;
     dir.checkComplete(state, null);
-    expect(dir.stepIndex).toBe(10);
+    expect(dir.stepIndex).toBe(9); // waits for opponent Turn 2 to land
     expect(state.players[0]!.hand.map((c) => c.id)).toEqual(['diamonds-9-d0']);
 
-    // tutorial "AI" turn: dummy auto-draw
+    // Turn 2: Dona Cida lays 10♠ J♠ Q♠ onto the shared table
     expect(state.activePlayerIndex).toBe(1);
-    state = drawAndEndTurn(state);
-    expect(state.activePlayerIndex).toBe(0); // back to human (2p alternation)
+    const cidaMove = tutorialOpponentAction(state);
+    expect(cidaMove.type).toBe('confirmTurn');
+    const cidaOutcome = applyGameAction(state, cidaMove);
+    expect(cidaOutcome.ok).toBe(true);
+    if (!cidaOutcome.ok) throw new Error('expected legal tutorial opponent move');
+    state = cidaOutcome.state;
+    expect(state.activePlayerIndex).toBe(0);
+    const cidaMeld = state.table.find((m) =>
+      TUTORIAL_OPPONENT_MELD_IDS.every((id) => m.cards.some((c) => c.id === id)),
+    );
+    expect(cidaMeld).toBeDefined();
+    dir.checkComplete(state, null);
+    expect(dir.stepIndex).toBe(10); // step 11: opponent-move explanation
 
-    // step 11: COMPRAR
+    // step 11: learner inspects Dona Cida's meld (board actions gated, NEXT advances)
+    expect(dir.isAllowed({ type: 'comprar' })).toBe(false);
+    expect(dir.step.allowed).toEqual([{ type: 'next' }]);
+    dir.next();
+    expect(dir.stepIndex).toBe(11);
+
+    // step 12: COMPRAR (draws K♠), followed by Dona Cida's Turn 4 draw
     expect(dir.isAllowed({ type: 'comprar' })).toBe(true);
     expect(dir.isAllowed({ type: 'feito' })).toBe(false);
     state = drawAndEndTurn(state);
     dir.checkComplete(state, null);
-    expect(dir.stepIndex).toBe(11);
+    expect(dir.stepIndex).toBe(11); // waits for Dona Cida's Turn 4 draw
 
-    // second AI dummy turn
-    state = drawAndEndTurn(state);
+    const cidaSecond = tutorialOpponentAction(state);
+    expect(cidaSecond.type).toBe('drawAndEndTurn');
+    const cidaSecondOut = applyGameAction(state, cidaSecond);
+    expect(cidaSecondOut.ok).toBe(true);
+    if (!cidaSecondOut.ok) throw new Error('expected legal tutorial opponent draw');
+    state = cidaSecondOut.state;
+    dir.checkComplete(state, null);
+    expect(dir.stepIndex).toBe(12);
 
-    // step 12: win — play both remaining cards and confirm
+    // step 13: win — extend Dona Cida's 10♠ J♠ Q♠ with K♠, add 9♦ to a 9s set, and confirm
     editor = new DraftEditor(state);
-    expect(editor.getRemainingHand().map((c) => c.id).sort()).toEqual(['diamonds-7-d0', 'diamonds-9-d0']);
+    expect(editor.getRemainingHand().map((c) => c.id).sort()).toEqual(['diamonds-9-d0', 'spades-13-d0']);
     expect(dir.isAllowed({ type: 'playHandCard', cardId: 'diamonds-9-d0' })).toBe(true);
-    expect(dir.isAllowed({ type: 'playHandCard', cardId: 'diamonds-7-d0' })).toBe(true);
+    expect(dir.isAllowed({ type: 'playHandCard', cardId: 'spades-13-d0' })).toBe(true);
     editor.playHandCard('diamonds-9-d0', setMeldId);
-    editor.playHandCard('diamonds-7-d0', runMeldId);
+    editor.playHandCard('spades-13-d0', cidaMeld!.id);
     expect(editor.canConfirm().ok).toBe(true);
     state = applyConfirmedTurn(state, editor.getDraft());
     dir.checkComplete(state, null);

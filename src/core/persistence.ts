@@ -1,10 +1,20 @@
-import { PERSONALITIES, type AiSpeed, type Difficulty } from '../ai/ai';
+import { PERSONALITIES, type Difficulty } from '../ai/ai';
 import type { Locale } from '../localization/i18n';
-import { AVATARS, CARD_BACKS, DEFAULT_AVATAR, DEFAULT_CARD_BACK, DEFAULT_TABLE_THEME, resolveCosmeticId, TABLE_THEMES } from '../cosmetics';
 import { BLITZ_TURN_BOUNDS, type BlitzDifficulty } from '../game-state/timing';
 
 /** Display-only helper aggressiveness. See `src/ui/helpers.ts` — never gates rules. */
 export type HelperMode = 'beginner' | 'standard' | 'expert';
+
+/** Presentation-only pace of an AI's "thinking" pause. Never changes what the AI decides. */
+export type AiSpeed = 'instant' | 'fast' | 'normal' | 'slow';
+
+/** Valid cosmetic IDs and defaults — single source of truth shared downward with `src/cosmetics`. */
+export const TABLE_THEME_IDS = ['boteco', 'kitchen', 'quintal', 'feira'] as const;
+export const CARD_BACK_IDS = ['back-0', 'back-1', 'back-2', 'back-3', 'back-4'] as const;
+export const AVATAR_IDS = ['player', 'cida', 'juninho', 'bia', 'ze', 'rosa', 'tuca', 'nina', 'ivo'] as const;
+export const DEFAULT_TABLE_THEME = 'boteco';
+export const DEFAULT_CARD_BACK = 'back-0';
+export const DEFAULT_AVATAR = 'player';
 
 /** How much an AI move explains itself in the last-move line. */
 type AiExplain = 'off' | 'simple' | 'detailed';
@@ -136,9 +146,9 @@ const DEFAULT_SAVE: Save = { version: 1, settings: { ...DEFAULT_SETTINGS }, prog
 function sanitizeCosmetics(partial: unknown): Cosmetics {
   const merged = { ...DEFAULT_COSMETICS, ...(asObject(partial) as Partial<Cosmetics>) };
   return {
-    tableTheme: resolveCosmeticId(TABLE_THEMES, merged.tableTheme, DEFAULT_TABLE_THEME),
-    cardBack: resolveCosmeticId(CARD_BACKS, merged.cardBack, DEFAULT_CARD_BACK),
-    avatar: resolveCosmeticId(AVATARS, merged.avatar, DEFAULT_AVATAR),
+    tableTheme: oneOf(TABLE_THEME_IDS, merged.tableTheme, DEFAULT_TABLE_THEME),
+    cardBack: oneOf(CARD_BACK_IDS, merged.cardBack, DEFAULT_CARD_BACK),
+    avatar: oneOf(AVATAR_IDS, merged.avatar, DEFAULT_AVATAR),
   };
 }
 

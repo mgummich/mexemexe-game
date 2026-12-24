@@ -42,6 +42,11 @@ export async function startServer(port: number, env: Record<string, string> = {}
     }
     await new Promise((r) => setTimeout(r, 100));
   }
+  try {
+    process.kill(-proc.pid!, 'SIGKILL');
+  } catch {
+    proc.kill('SIGKILL');
+  }
   throw new Error(`server did not become healthy on port ${port}: ${stderr.join('')}`);
 }
 
@@ -116,7 +121,8 @@ export class Client {
 
 /** The server only starts a lobby whose every occupied seat is ready, so a test must observe
  * that state before sending start_game. */
-export function stopServer(server: Server): void {
+export function stopServer(server: Server | undefined): void {
+  if (!server) return;
   try {
     process.kill(-server.proc.pid!, 'SIGKILL');
   } catch {

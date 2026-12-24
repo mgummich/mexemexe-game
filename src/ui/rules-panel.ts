@@ -4,15 +4,23 @@ import { t } from '../localization/i18n';
 import { clampScroll } from '../table/editor-layout';
 import { cx as centreX, panelW } from './menu-layout';
 import { buildOverlay, closeOnShutdown, onEscape } from './overlay';
-import { rulesBox, rulesBtnH, RULES_TAB_DX } from './settings-layout';
+import {
+  RULES_TAB_DX,
+  RULES_TOPIC_DX,
+  RULES_TOPIC_W,
+  RULES_TOPICS,
+  rulesBox,
+  rulesBtnH,
+  type RulesTopic,
+} from './settings-layout';
 import { fontStyle, label, PixelButton } from './widgets';
 import { debugApi } from '../verification/debug-api';
 import { ACTION, LAYER, SURFACE, TEXT } from './tokens';
 
 /**
  * BASICS is a one-screen visual quick reference (what is legal, shown in cards), CONTROLS is how
- * to perform it, and the wall of prose that used to be the whole panel now lives one tap deeper
- * behind "see full rules".
+ * to perform it (sectioned by input/assist/online), and FULL splits the complete rules into four
+ * scannable topic sections (MELDS / MEXE / TURN / SPEED).
  */
 type RulesView = 'basics' | 'controls' | 'full';
 
@@ -33,23 +41,22 @@ const EX_GAP = 2;
 const MASK_FILL = 0xffffff;
 
 /**
- * What the board is waiting on right now, supplied by the scene that opens the panel. The panel
- * knows the rules; only the scene knows why FEITO is greyed out or which meld is invalid, so the
- * sentence arrives already written and already localized.
+ * What the board is waiting on right now, supplied by the scene that opens the panel.
  */
 interface RulesContext {
   /** One line naming the current blocker, e.g. "FEITO is off: the trinca has two jokers." */
   hint: string;
 }
 
-/** Opens the rules overlay (quick reference / controls / full text). Returns a close() fn. */
+/** Opens the rules overlay (quick reference / controls / sectioned full rules). Returns a close() fn. */
 export function openRulesPanel(scene: Phaser.Scene, onClosed: () => void, context?: RulesContext): () => void {
   debugApi.rulesOpen = true;
   let objs: Phaser.GameObjects.GameObject[] = [];
   let teardown: (() => void)[] = [];
   let current: RulesView = 'basics';
+  let topic: RulesTopic = 'melds';
   const w = panelW(260);
-  const cx = centreX(); // matches buildOverlay's panel center — needed before buildOverlay runs
+  const cx = centreX();
 
   const clear = (): void => {
     for (const fn of teardown) fn();
@@ -71,9 +78,7 @@ export function openRulesPanel(scene: Phaser.Scene, onClosed: () => void, contex
   const buildBasics = (c: Phaser.GameObjects.Container): number => {
     const left = -w / 2 + 10;
     let y = 0;
-    if (context) {
-      // The answer to "what do I do now" goes above the evergreen rules, in gold so it reads as
-      // this-moment information rather than another rule line.
+    if (context && context.hint) {
       const hint = scene.add
         .text(left, 0, context.hint, { ...fontStyle(7, TEXT.accent), wordWrap: { width: w - 20 } })
         .setOrigin(0, 0);
@@ -95,7 +100,6 @@ export function openRulesPanel(scene: Phaser.Scene, onClosed: () => void, contex
       c.add(caption);
       let x = left;
       for (const key of ex.cards) {
-        // Card art is composed at boot; a missing file must leave a gap, never a broken image.
         if (scene.textures.exists(key)) {
           c.add(scene.add.image(x + EX_W / 2, y + rowH / 2, key).setDisplaySize(EX_W, EX_H));
         }
@@ -120,70 +124,102 @@ export function openRulesPanel(scene: Phaser.Scene, onClosed: () => void, contex
     return y;
   };
 
-  const show = (next: RulesView): void => {
+  const show = (next: RulesView, nextTopic: RulesTopic = topic): void => {
     current = next;
+    topic = nextTopic;
     clear();
 
-    // Content is measured (locale + large-text scaled) instead of assumed, so the panel never
-    // guesses wrong about how tall the real copy is.
     const content = scene.add.container(0, 0).setDepth(LAYER.panelContent);
-    const contentH = next === 'basics'
-      ? buildBasics(content)
-      : buildText(content, next === 'controls' ? [t('rules.shortcuts'), t('rules.uiHelp')] : [t('rules.body')]);
+    const contentH =
+      next === 'basics'
+        ? buildBasics(content)
+        : next === 'controls'
+          ? buildText(content, [
+              t('rules.shortcuts'),
+              t('rules.ctrl.assist'),
+              t('rules.ctrl.mobile'),
+              t('rules.ctrl.online'),
+            ])
+          : buildText(content, [t(`rules.topic.${topic}`)]);
 
-    // basics offers the drill-down to the full text, full offers the way back — controls has neither.
     const secondaryKey = next === 'basics' ? 'rules.full' : next === 'full' ? 'settings.back' : null;
     const btnH = rulesBtnH();
     const box = rulesBox(secondaryKey !== null);
-    const { h, top, contentTop, contentAreaH } = box;
-    // A few units of slack: every block adds trailing padding, so "overflows by 1" is not worth
-    // clipping and scrolling for.
-    const canScroll = contentH > contentAreaH + 4;
+    const areaTop = next === 'full' ? box.topicContentTop : box.contentTop;
+    const areaH = next === 'full' ? box.topicAreaH : box.contentAreaH;
+    const canScroll = contentH > areaH + 4;
 
-    const base = buildOverlay(scene, w, h, close);
+    const base = buildOverlay(scene, w, box.h, close);
     objs.push(...base.objs);
 
-    objs.push(label(scene, cx, top + 11, t('rules.title'), 9, TEXT.accent).setDepth(LAYER.panelContent));
+    objs.push(label(scene, cx, box.top + 11, t('rules.title'), 9, TEXT.accent).setDepth(LAYER.panelContent));
 
     const tab = (dx: number, key: string, target: RulesView): void => {
+      const active = target === 'basics' ? next !== 'controls' : next === 'controls';
       const btn = new PixelButton(scene, cx + dx, box.tabY, t(key), () => show(target), {
-        textureBase: 'btn-comprar', w: Math.min(86, w / 2 - 8), h: btnH, size: 7,
-        color: next === target ? ACTION.native : ACTION.tertiary,
+        textureBase: 'btn-comprar',
+        w: Math.min(86, w / 2 - 8),
+        h: btnH,
+        size: 7,
+        color: active ? ACTION.native : ACTION.tertiary,
       }).setDepth(LAYER.panelContent);
-      // Gold ring, not just a lighter wood: the active tab must not be signalled by colour alone.
-      btn.setSelected(next === target);
+      btn.setSelected(active);
       objs.push(btn);
     };
     tab(-RULES_TAB_DX, 'rules.tab.basics', 'basics');
     tab(RULES_TAB_DX, 'rules.tab.controls', 'controls');
 
+    if (next === 'full') {
+      RULES_TOPICS.forEach((sec, idx) => {
+        const active = topic === sec;
+        const btn = new PixelButton(
+          scene,
+          cx + RULES_TOPIC_DX[idx]!,
+          box.topicY,
+          t(`rules.sec.${sec}`),
+          () => show('full', sec),
+          {
+            textureBase: 'btn-comprar',
+            w: RULES_TOPIC_W,
+            h: btnH,
+            size: 7,
+            color: active ? ACTION.native : ACTION.tertiary,
+          },
+        ).setDepth(LAYER.panelContent);
+        btn.setSelected(active);
+        objs.push(btn);
+      });
+    }
+
     let scroll = 0;
-    content.setPosition(cx, contentTop);
+    content.setPosition(cx, areaTop);
     objs.push(content);
 
     if (canScroll) {
       const gfx = scene.make.graphics(undefined, false);
       gfx.fillStyle(MASK_FILL);
-      gfx.fillRect(cx - w / 2, contentTop, w, contentAreaH);
-      // Phaser 4 ignores setMask() under WebGL ("use a Mask filter instead"), so the geometry
-      // mask this panel used to build did nothing and the full-rules text spilled out over the
-      // buttons. A Mask filter on the container is the supported form.
+      gfx.fillRect(cx - w / 2, areaTop, w, areaH);
       content.enableFilters();
       content.filters?.internal.addMask(gfx, false, undefined, 'world');
       teardown.push(() => gfx.destroy());
 
-      // Now that the clip actually clips, a sentence cut in half needs to read as "there is more
-      // below", not as a rendering bug. The arrow disappears once the content is scrolled out.
       const more = scene.add
-        .text(cx + w / 2 - 7, contentTop + contentAreaH, '▼', fontStyle(7, TEXT.accent))
+        .text(cx + w / 2 - 7, areaTop + areaH, '▼', fontStyle(7, TEXT.accent))
         .setOrigin(0.5, 1)
         .setDepth(511);
       objs.push(more);
 
-      // Drag-to-scroll over the content area — same gesture (and same clamp) the mobile editor's
-      // meld list already uses (src/table/editor-layout.ts).
+      const applyScroll = (nextScroll: number): void => {
+        const clamped = clampScroll(nextScroll, contentH, areaH);
+        if (clamped !== scroll) {
+          scroll = clamped;
+          content.setY(areaTop - scroll);
+          more.setVisible(scroll < contentH - areaH - 0.5);
+        }
+      };
+
       const dragSurface = scene.add
-        .rectangle(cx, contentTop + contentAreaH / 2, w, contentAreaH, SURFACE.scrim, 0)
+        .rectangle(cx, areaTop + areaH / 2, w, areaH, SURFACE.scrim, 0)
         .setDepth(509)
         .setInteractive({ useHandCursor: false });
       objs.push(dragSurface);
@@ -197,24 +233,27 @@ export function openRulesPanel(scene: Phaser.Scene, onClosed: () => void, contex
       });
       const move = (p: Phaser.Input.Pointer): void => {
         if (!dragging || !p.isDown) return;
-        const nextScroll = clampScroll(dragStartScroll - (p.worldY - dragStartY), contentH, contentAreaH);
-        if (nextScroll !== scroll) {
-          scroll = nextScroll;
-          content.setY(contentTop - scroll);
-          more.setVisible(scroll < contentH - contentAreaH - 0.5);
-        }
+        applyScroll(dragStartScroll - (p.worldY - dragStartY));
+      };
+      const onWheel = (
+        _p: Phaser.Input.Pointer,
+        _over: Phaser.GameObjects.GameObject[],
+        _dx: number,
+        dy: number,
+      ): void => {
+        applyScroll(scroll + dy * 0.35);
       };
       const endDrag = (): void => {
         dragging = false;
       };
       scene.input.on('pointermove', move);
+      scene.input.on('wheel', onWheel);
       scene.input.on('pointerup', endDrag);
       scene.input.on('pointerupoutside', endDrag);
-      // Same OS-steals-the-pointer gap as the settings slider — Phaser has no pointercancel input
-      // event, so reset the drag flag off the raw canvas event instead.
       scene.game.canvas.addEventListener('pointercancel', endDrag);
       teardown.push(() => {
         scene.input.off('pointermove', move);
+        scene.input.off('wheel', onWheel);
         scene.input.off('pointerup', endDrag);
         scene.input.off('pointerupoutside', endDrag);
         scene.game.canvas.removeEventListener('pointercancel', endDrag);
@@ -223,15 +262,31 @@ export function openRulesPanel(scene: Phaser.Scene, onClosed: () => void, contex
 
     if (secondaryKey !== null) {
       objs.push(
-        new PixelButton(scene, cx, box.secondaryY, t(secondaryKey),
-          () => show(next === 'basics' ? 'full' : 'basics'), {
-            textureBase: 'btn-comprar', w: Math.min(170, w - 20), h: btnH, size: 7, color: ACTION.secondary,
-          }).setDepth(LAYER.panelContent),
+        new PixelButton(
+          scene,
+          cx,
+          box.secondaryY,
+          t(secondaryKey),
+          () => show(next === 'basics' ? 'full' : 'basics'),
+          {
+            textureBase: 'btn-comprar',
+            w: Math.min(170, w - 20),
+            h: btnH,
+            size: 7,
+            color: ACTION.secondary,
+          },
+        ).setDepth(LAYER.panelContent),
       );
     }
-    objs.push(new PixelButton(scene, cx, box.closeY, t('settings.close'), close, {
-      textureBase: 'btn-comprar', w: 90, h: btnH, size: 7, color: ACTION.tertiary,
-    }).setDepth(LAYER.panelContent));
+    objs.push(
+      new PixelButton(scene, cx, box.closeY, t('settings.close'), close, {
+        textureBase: 'btn-comprar',
+        w: 90,
+        h: btnH,
+        size: 7,
+        color: ACTION.tertiary,
+      }).setDepth(LAYER.panelContent),
+    );
   };
 
   show('basics');
