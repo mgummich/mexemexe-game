@@ -8,6 +8,18 @@ and those remain readable in git history.
 
 ### Fixed
 
+- **A spent Time Attack clock became unlimited time.** A move accepted just after the deadline, or
+  a timeout in a room allowing more than one miss, left the clock at 0, and the next turn read that
+  as "no timer". It now starts already expired.
+- **Matchmaking bypassed the room-creation budget.** Queueing and dropping could fill the server
+  from one address. A search now spends the same per-source budget as `create_room`.
+- **One player leaving ended a three- or four-player match for everyone.** The match now goes on
+  while two players remain; the server draws and passes for the empty seat, and the others are told
+  who left.
+- **The AI never played Q-K-A.** Its run search only read the ace as low, with or without a joker.
+- **The Mexe bonus was charged to a personal clock.** It is now credited there, as Panic and Freeze
+  are.
+- **`mexemexe_games_started_total` missed matchmade games.**
 - **One refused socket could end the server.** A connection turned away by a ban or a cap was
   closed before its `error` listener was attached, so a malformed frame sent during the close was
   an unhandled event: the process exited and every room went with it. The listener now comes

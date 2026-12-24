@@ -187,6 +187,15 @@ describe('OnlineSession', () => {
     expect(s.applyGameOver(view(finished, { rev: 9 })).winnerId).toBe('p1');
   });
 
+  it('names a player who left once, however often the room repeats its feed', () => {
+    const s = session();
+    const started = { seq: 3, kind: 'match_started' as const, seat: 0, name: 'Ana' };
+    const left = { seq: 4, kind: 'left' as const, seat: 2, name: 'Lia' };
+    expect(s.departure([started])).toBeNull();
+    expect(s.departure([started, left])).toBe('Lia');
+    expect(s.departure([started, left])).toBeNull();
+  });
+
   describe('a match that ended while this client was away (LB-47)', () => {
     it('reads an unlocked room as the finish it never saw, once', () => {
       const s = session();

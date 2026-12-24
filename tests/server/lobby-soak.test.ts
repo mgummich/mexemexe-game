@@ -22,7 +22,7 @@ function makeManager(seed: number): RoomManager {
 }
 
 /** Every invariant that must hold between any two operations, whatever the room is doing. */
-function checkInvariants(mgr: RoomManager, code: string, members: Member[], log: string[]): void {
+function checkInvariants(mgr: RoomManager, code: string, members: Member[], departed: number[], log: string[]): void {
   const why = (what: string): string => `${what}\nsteps:\n${log.join('\n')}`;
   const info = mgr.getRoomInfo(code);
   if (members.length === 0) {
@@ -58,7 +58,8 @@ function checkInvariants(mgr: RoomManager, code: string, members: Member[], log:
   const view = mgr.getView(code, members[0]!.seat)!;
   expect(view.seats.length, why('matchSeats length != player count')).toBe(room.state.players.length);
   expect(new Set(view.seats).size, why('duplicate seat in matchSeats')).toBe(view.seats.length);
-  expect(view.seats.every((s) => seats.includes(s)), why('matchSeats points at an empty chair')).toBe(true);
+  // Every dealt chair is either still occupied or was walked out of during this very match.
+  expect([...view.seats].sort(), why('matchSeats disagrees with who was dealt in')).toEqual([...seats, ...departed].sort());
   expect(view.seat, why('my player index disagrees with matchSeats')).toBe(view.seats.indexOf(members[0]!.seat));
   expect(view.activeSeat, why('activeSeat is not a player index')).toBe(room.state.activePlayerIndex);
 }
@@ -76,6 +77,8 @@ function soak(seed: number, steps: number): void {
   };
 
   let { code, members } = create();
+  /** Seats that left the running match, which goes on around them while two players remain. */
+  let departed: number[] = [];
 
   for (let step = 0; step < steps; step++) {
     const playing = mgr.getRoom(code)?.state ?? null;
@@ -86,10 +89,12 @@ function soak(seed: number, steps: number): void {
       // the disruptions stay rare enough that some of these matches reach a real finish.
       const op = rng.int(40);
       if (op === 0) {
-        // Leaving mid-match tears the room down for everyone (S2).
+        // Leaving mid-match tears the room down only when nobody is left to play against (S2).
         log.push(`leave(playing) ${pick.seat}`);
-        mgr.leaveRoom(code, pick.seat);
-        members = [];
+        const { roomClosed } = mgr.leaveRoom(code, pick.seat);
+        expect(roomClosed, `leave verdict wrong\nsteps:\n${log.join('\n')}`).toBe(members.length <= 2);
+        members = roomClosed ? [] : members.filter((m) => m.seat !== pick.seat);
+        departed = roomClosed ? [] : [...departed, pick.seat];
       } else if (op === 1) {
         log.push(`disconnect ${pick.seat}`);
         mgr.disconnect(code, pick.seat);
@@ -101,11 +106,21 @@ function soak(seed: number, steps: number): void {
         const view = mgr.getView(code, members[0]!.seat)!;
         const activeSeat = view.seats[playing.activePlayerIndex]!;
         const rev = mgr.getRoom(code)!.rev;
-        const res = mgr.drawEndTurn(code, activeSeat, rev);
-        log.push(`draw ${activeSeat} rev${rev} ${res.ok ? 'ok' : res.reasons.join(',')}`);
-        expect(res.ok, `active seat was refused its own turn\nsteps:\n${log.join('\n')}`).toBe(true);
-        if (res.ok && res.gameOver) {
+        let gameOver: boolean;
+        if (departed.includes(activeSeat)) {
+          const ticked = mgr.advanceStalledTurns();
+          log.push(`tick for departed ${activeSeat} rev${rev}`);
+          expect(ticked, `departed seat stalled the match\nsteps:\n${log.join('\n')}`).toHaveLength(1);
+          gameOver = ticked[0]!.gameOver;
+        } else {
+          const res = mgr.drawEndTurn(code, activeSeat, rev);
+          log.push(`draw ${activeSeat} rev${rev} ${res.ok ? 'ok' : res.reasons.join(',')}`);
+          expect(res.ok, `active seat was refused its own turn\nsteps:\n${log.join('\n')}`).toBe(true);
+          gameOver = res.ok && res.gameOver;
+        }
+        if (gameOver) {
           mgr.recycleForRematch(code);
+          departed = [];
           log.push('recycle');
           const info = mgr.getRoomInfo(code)!;
           expect(info.locked, 'rematch lobby stayed locked').toBe(false);
@@ -153,7 +168,7 @@ function soak(seed: number, steps: number): void {
       }
     }
 
-    checkInvariants(mgr, code, members, log);
+    checkInvariants(mgr, code, members, departed, log);
     if (members.length === 0) ({ code, members } = create());
   }
 }

@@ -9,7 +9,7 @@ import { createRng } from '../../src/rules/rng';
 import { RulesError, type Card } from '../../src/rules/types';
 import { expectCardConservation } from '../helpers/invariants';
 import { seedWithTriple } from '../helpers/scenarios';
-import { testManager } from './manager';
+import { startedRoom as dealtRoom, testManager } from './manager';
 
 /** createRoom fails only past MAX_ROOMS; every test below stays well under it, so unwrap the
  * success case and fail loudly if that ever stops being true. */
@@ -648,6 +648,35 @@ describe('lifecycle and liveness', () => {
     const { mgr, code } = startRoom(7);
     const result = mgr.leaveRoom(code, 1);
     expect(result).toEqual({ roomClosed: true });
+    expect(mgr.getRoom(code)).toBeNull();
+  });
+
+  it('S2: leaving a 3-player match keeps it running, and the empty seat is played without a timeout', () => {
+    const mgr = testManager({ seed: 7 });
+    const { code, tokens } = dealtRoom(mgr, 3);
+    expect(mgr.leaveRoom(code, 0)).toEqual({ roomClosed: false });
+    // Gone for the people still here: off the roster, not the host, and not reclaimable.
+    expect(mgr.getPlayers(code)!.map((p) => p.seat)).toEqual([1, 2]);
+    expect(mgr.getHostSeat(code)).toBe(1);
+    expect(mgr.reconnect(tokens[0]!)).toEqual({ ok: false, error: 'invalid_token' });
+
+    // Three full rounds, well past the missed-turn limit an absent seat would hit.
+    for (let round = 0; round < 3; round++) {
+      expect(mgr.getView(code, 1)!.activeSeat).toBe(0);
+      expect(mgr.advanceStalledTurns()).toEqual([{ code, gameOver: false }]);
+      for (const seat of [1, 2]) expect(mgr.drawEndTurn(code, seat, mgr.getView(code, seat)!.rev).ok).toBe(true);
+    }
+
+    // The chair is free again once the match is over.
+    mgr.recycleForRematch(code);
+    expect(mgr.joinRoom(code, 'New')).toMatchObject({ ok: true, seat: 0 });
+  });
+
+  it('S2: a 3-player match closes when the second player leaves', () => {
+    const mgr = testManager({ seed: 7 });
+    const { code } = dealtRoom(mgr, 3);
+    expect(mgr.leaveRoom(code, 2)).toEqual({ roomClosed: false });
+    expect(mgr.leaveRoom(code, 0)).toEqual({ roomClosed: true });
     expect(mgr.getRoom(code)).toBeNull();
   });
 

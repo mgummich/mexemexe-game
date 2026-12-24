@@ -24,7 +24,8 @@ describe('OM queue over the wire', () => {
   let server: Server;
 
   beforeAll(async () => {
-    server = await startServer(PORT, { MEXE_TEST_SEED: '7' });
+    // Every client here shares one address, and searching spends the per-source room budget.
+    server = await startServer(PORT, { MEXE_TEST_SEED: '7', MEXE_MAX_ROOM_CREATES_PER_IP: '200' });
   }, 30_000);
   afterAll(() => stopServer(server));
 

@@ -7,7 +7,7 @@
  * itself lives one layer further down still, in `src/game-state/timing.ts`, shared with the client.
  */
 import type { RoomSettings } from '../src/net/protocol';
-import { spendClock, type Assists } from '../src/game-state/timing';
+import { IDLE_CLOCK, spendClock, startTurn, type Assists, type TurnClock } from '../src/game-state/timing';
 
 /** A room has personal clocks exactly when it deals one. One answer, whatever the preset is
  * called — a custom room with a starting clock is a Time Attack room. */
@@ -21,10 +21,17 @@ export function assistsOf(settings: RoomSettings): Assists {
   return { panicMs, panicUses, lastBreathMs, freezeMs, freezeUses, maxDebtMs };
 }
 
-/** Time Attack budgets a turn with the active seat's own clock; every other mode with the room's
- * fixed per-turn allowance. */
-export function turnBudgetMs(settings: RoomSettings, seatClocks: readonly number[], activeIndex: number): number {
-  return isTimeAttack(settings) ? (seatClocks[activeIndex] ?? 0) : settings.turnMs;
+/**
+ * Put the active seat's turn on the clock. Time Attack budgets it with the seat's own clock; every
+ * other mode with the room's fixed per-turn allowance.
+ *
+ * `startTurn` reads a zero budget as "untimed". A spent personal clock is the opposite: a turn that
+ * is already out of time, which the next tick has to be able to expire.
+ */
+export function startSeatTurn(settings: RoomSettings, seatClocks: readonly number[], activeIndex: number, now: number): TurnClock {
+  if (!isTimeAttack(settings)) return startTurn(now, settings.turnMs);
+  const budgetMs = seatClocks[activeIndex] ?? 0;
+  return budgetMs > 0 ? startTurn(now, budgetMs) : { ...IDLE_CLOCK, startedAt: now };
 }
 
 /** Charge a completed turn to the seat that took it and pay it the increment. A no-op outside

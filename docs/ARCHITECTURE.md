@@ -78,7 +78,7 @@ legality.
 | `src/tutorial` | scripted steps, fixture table, step director. `script.ts` carries the lesson's learning objectives, step by step |
 | `src/demo` | `?showcase=` scenarios used by the screenshot suite |
 | `src/verification` | `debug-api.ts` (`window.__MEXE__` shape and installation), `online-debug.ts` (the online surface, **built from** `OnlineSession`/`LobbyMachine` rather than assembled by them) — see [TESTING.md](TESTING.md) |
-| `server/` | `index.ts` process + HTTP health/metrics + timers/signals, `app.ts` constructible protocol dispatcher + broadcaster + matchmaking/rate-limit coordinator, `rooms.ts` room/turn authority, `match-ledger.ts` per-match public round stats + privacy-scrubbed crash replay capture, `connections.ts` socket registry and rate-limit windows, `matchmaking.ts` casual FIFO queue, `metrics.ts` counters + Prometheus text, `config.ts` env parsing, `log.ts` redacting logger |
+| `server/` | `index.ts` process + HTTP health/metrics + timers/signals, `app.ts` constructible protocol dispatcher + broadcaster + matchmaking/rate-limit coordinator, `rooms.ts` room/turn authority, `seat.ts` one chair (type, creation, absence), `match-ledger.ts` per-match public round stats + privacy-scrubbed crash replay capture, `connections.ts` socket registry and rate-limit windows, `matchmaking.ts` casual FIFO queue, `metrics.ts` counters + Prometheus text, `config.ts` env parsing, `log.ts` redacting logger |
 
 ## Data model
 
