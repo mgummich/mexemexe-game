@@ -30,9 +30,10 @@ accounts, ranking, chat, or cosmetics sync. The game labels the entry point
   series would add a second lifecycle — a series score to reset, a completion state
   that has to refuse an accidental extra match, and a join policy for a series in
   progress — on top of one that already works. Deferred deliberately, not forgotten.
-- **No per-turn stats online** — the client never observes
-  per-turn state locally, so there is no play log to summarize. The stats line
-  is hidden rather than showing zeros. Fixing it needs a protocol change.
+- **Aggregate round stats online** — clients never observe hidden per-turn hands
+  locally, so `game_over` carries public server-tallied per-seat round counters
+  (`turnsPlayed`, `cardsPlayed`, `draws`) and the winning move's rearranged table
+  card count (`winningMove.cardsMoved`), with no card identities.
 - **Opponent avatars are the generic player icon** — there are no accounts, so
   there is no avatar to show.
 - **Abuse controls are budgets, not protection from a determined attacker** —
@@ -1100,8 +1101,13 @@ Files:
   browser, and the host's visibility badge.
 - `e2e-multiplayer/harness.ts` — one real server per spec file and one browser
   context per player; shared by the lobby and iOS suites.
-- `server/index.ts` — the WebSocket server process: message dispatch,
-  broadcast helpers, health check, sweep interval, crash guards.
+- `server/index.ts` — the WebSocket server process entrypoint (HTTP `/health` and
+  `/metrics`, `WebSocketServer`, intervals, signals).
+- `server/app.ts` — `createServerApp`: constructible protocol dispatcher,
+  broadcaster, matchmaking coordinator, rate-limit owner, and bounded privacy-scrubbed
+  crash-replay ring.
+- `server/match-ledger.ts` — per-match action recorder for public round stats and
+  name-scrubbed `Replay` capture on `room_crashed`.
 - `server/rooms.ts` — `RoomManager`: room lifecycle, seat/ready state, seed
   generation, turn validation and application, reconnect, sweep, and
   `createMatchRoom` (the queue's one allocation entry point).

@@ -165,13 +165,13 @@ Full rules with worked examples: [GAME_RULES.md](GAME_RULES.md). The short versi
 
 These are known and in scope for a later phase. Reporting them again is not useful.
 
-- **The online win screen has no winning-move text** — the client never observes the server's
-  per-turn state locally, so there is nothing to summarize; it does show the session score and the
-  live rematch votes.
+- **Online results show public round summaries** — `game_over` carries public per-seat
+  `turnsPlayed`/`cardsPlayed`/`draws` counters and the winning move summary (cards played and
+  public table cards rearranged), plus the room's session score and live rematch votes.
 - No accounts, chat or spectating. Casual matchmaking (Quick Match) and public room discovery do
   exist; a room still vanishes when everyone leaves.
-- Local play is untimed unless BLITZ is on in setup (7s per turn); online, the host picks Casual / Fast / Blitz / Off
-  in the lobby, and `custom` values are validated on the wire but have no lobby control.
+- Local play offers untimed classic, Blitz (4 presets + custom), and Tempo in setup; online, the
+  host picks Casual / Fast / Blitz / Time Attack / Off or CUSTOM in the lobby.
 - The four AI opponents are personalities; difficulty (Beginner / Casual / Smart / Expert), pace
   and move explanations are separate settings under ADVERSÁRIOS / OPPONENTS.
 - Abuse controls are bounded, not solved: a per-connection message rate, a per-IP connection cap and a per-IP room-creation budget, with no protection against a large connection farm ([MULTIPLAYER.md](MULTIPLAYER.md) §9).

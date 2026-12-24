@@ -706,6 +706,13 @@ one is always fine, adding one fails the suite. The register's actual complaint
 was that "probably core" is why it keeps growing; it can no longer grow by
 default.
 
+**Update (post-Wave 3C): presentation inversion closed.** `core/settings -> ui/helpers`,
+`core/persistence -> cosmetics`, and `core/pwa -> ui/tokens` (+ `localization/i18n`)
+were inverted (`GameScene` calls `helperFlags(settings.helperMode())` directly,
+`cosmetics` derives its catalogues downward from `persistence` ID tuples, and
+`main.ts` injects banner copy/CSS into `initPwa`). `tests/boundaries.test.ts`
+now enforces zero presentation imports from `src/core`.
+
 ---
 
 ### ARCH-010 — `src/rules` depends on `src/core/rng`
@@ -860,6 +867,12 @@ can be exercised without a socket.
 **Earliest phase:** Phase 4. **Do NOT do yet:** splitting `index.ts` by size, or
 introducing a framework/DI container.
 
+**Status (post-Wave 3C): resolved.** Protocol dispatch, broadcasts, matchmaking
+coordination, rate-limit maps, and tick transitions moved into constructible
+`server/app.ts` (`createServerApp`), unit-tested directly with fake sockets and
+an injected clock in `tests/server/app.test.ts`; `server/index.ts` is now the
+~150-line HTTP/WebSocket/timer/signal composition root.
+
 ---
 
 ### ARCH-014 — `RoomManager` cohesion confirmed; watch its growth
@@ -913,6 +926,10 @@ existing `AiPlayer` interface, which is already the right seam.
 
 **Earliest phase:** Phase 3 if AI work is scheduled, otherwise Phase 4. **Do NOT
 do yet:** a plugin architecture for four personalities.
+
+**Status (post-Wave 3C): presentation boundary resolved.** `PERSONALITY_STYLE`,
+`EmoteKey`, and `AI_SPEED_SCALE` moved to `src/ui/ai-style.ts` (and `AiSpeed` to
+`src/core/persistence.ts`), leaving `src/ai/ai.ts` strictly domain/policy code.
 
 ---
 

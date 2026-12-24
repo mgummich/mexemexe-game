@@ -1,6 +1,3 @@
-import { t } from '../localization/i18n';
-import { DOM_LAYER, plateCss } from '../ui/tokens';
-
 /** True when the browser reports no network. `navigator` doesn't exist under the vitest node
  * environment, so guard it — importing this module in a unit test must never throw. */
 export function isOffline(): boolean {
@@ -29,12 +26,22 @@ export function onConnectivityChange(
   };
 }
 
-// ---------- offline / update banners ----------
-// Same plate as the portrait hint / error toast in src/main.ts — one recipe, in src/ui/tokens.ts.
-// Anchored to the top safe-area inset rather than `bottom:100px`: in portrait on a 390x844 phone,
-// `bottom:100px` landed squarely on top of the online lobby's PRONTO/COMEÇAR/VOLTAR stack and the
-// in-match hand strip.
-function makeBanner(top: number, pointerEvents: 'none' | 'auto'): HTMLButtonElement {
+/** Injected presentation copy & banner CSS from `src/main.ts` so `src/core/pwa.ts` stays free of
+ * upward imports into `src/ui` and `src/localization` (ARCH-009). */
+export interface PwaChrome {
+  offlineText: () => string;
+  updateText: () => string;
+  bannerCss: (opts: { top: number; pointerEvents: 'none' | 'auto' }) => string;
+}
+
+const DEFAULT_CHROME: PwaChrome = {
+  offlineText: () => 'OFFLINE',
+  updateText: () => 'UPDATE AVAILABLE',
+  bannerCss: ({ top, pointerEvents }) =>
+    `position:fixed;top:calc(${top}px + env(safe-area-inset-top));display:none;pointer-events:${pointerEvents}`,
+};
+
+function makeBanner(chrome: PwaChrome, top: number, pointerEvents: 'none' | 'auto'): HTMLButtonElement {
   // A real <button>, not a clickable <div>: this is the one DOM control the game ships, and as a
   // div it was unreachable by keyboard and announced as nothing. Native semantics also give it
   // Enter/Space activation and a focus ring for free.
@@ -42,31 +49,21 @@ function makeBanner(top: number, pointerEvents: 'none' | 'auto'): HTMLButtonElem
   el.type = 'button';
   // e2e-pwa selects the banners by this; they are otherwise unmarked inline-styled elements.
   el.dataset.mexeBanner = 'update';
-  el.style.cssText = plateCss({
-    anchor: `top:calc(${top}px + env(safe-area-inset-top))`,
-    z: DOM_LAYER.banner,
-    display: 'none',
-    pointerEvents,
-  });
+  el.style.cssText = chrome.bannerCss({ top, pointerEvents });
   document.body.appendChild(el);
   return el;
 }
 
-function setupOfflineBanner(): void {
+function setupOfflineBanner(chrome: PwaChrome): void {
   const el = document.createElement('div');
   el.setAttribute('role', 'status');
   el.dataset.mexeBanner = 'offline';
-  el.style.cssText = plateCss({
-    // top:44px, not 12px — clears src/main.ts's portraitHint box (top:12px, ~28px tall) so the
-    // two don't stack during the hint's first 6s in portrait.
-    // Both offsets add the safe-area inset — see the portrait hint in src/main.ts.
-    anchor: 'top:calc(44px + env(safe-area-inset-top))',
-    z: DOM_LAYER.banner,
-    display: 'none',
-  });
+  // top:44px, not 12px — clears src/main.ts's portraitHint box (top:12px, ~28px tall) so the
+  // two don't stack during the hint's first 6s in portrait.
+  el.style.cssText = chrome.bannerCss({ top: 44, pointerEvents: 'none' });
   document.body.appendChild(el);
   const render = (offline: boolean): void => {
-    el.textContent = t('offline.banner');
+    el.textContent = chrome.offlineText();
     el.style.display = offline ? 'block' : 'none';
   };
   render(isOffline());
@@ -81,11 +78,11 @@ let updateBannerShown = false;
  * reload below keys off this so it can only ever fire for an update the player chose. */
 let updateRequested = false;
 
-function showUpdateBanner(reg: ServiceWorkerRegistration): void {
+function showUpdateBanner(reg: ServiceWorkerRegistration, chrome: PwaChrome): void {
   if (updateBannerShown) return;
   updateBannerShown = true;
-  const el = makeBanner(8, 'auto');
-  el.textContent = `${t('update.available')} [${t('update.now')}]`;
+  const el = makeBanner(chrome, 8, 'auto');
+  el.textContent = chrome.updateText();
   el.style.cursor = 'pointer';
   // It's a tap target, not a notice — clear the 44px floor (6px padding + 12px text is ~30px).
   el.style.minHeight = '44px';
@@ -98,7 +95,7 @@ function showUpdateBanner(reg: ServiceWorkerRegistration): void {
   });
 }
 
-function registerServiceWorker(): void {
+function registerServiceWorker(chrome: PwaChrome): void {
   // Vite build uses base:'./' — resolve relative to the current page, not the site root.
   navigator.serviceWorker
     .register(new URL('sw.js', location.href))
@@ -117,25 +114,21 @@ function registerServiceWorker(): void {
         location.reload();
       });
       // A worker that finished installing during an earlier visit is already waiting when we
-      // get here, and 'updatefound' will never fire again for it. Without this check that
-      // build sits unused and the stale one keeps being served until the browser happens to
-      // find yet another update. Requiring a controller keeps the first install quiet.
-      if (reg.waiting && navigator.serviceWorker.controller) showUpdateBanner(reg);
-      // An installed PWA can stay open for days, and browsers only check for a new worker on
-      // navigation — so re-check whenever the app comes back to the foreground. Cheap (a 304
-      // on the unchanged sw.js) and it never reloads on its own: it can at most surface the
-      // update banner, which the player still has to tap.
+      // get here, and 'updatefound' will never fire again for it. Requiring a controller keeps
+      // the first install quiet.
+      if (reg.waiting && navigator.serviceWorker.controller) showUpdateBanner(reg, chrome);
+      // Re-check whenever the installed PWA comes back to the foreground.
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') void reg.update().catch(() => { /* offline or blocked — try again next resume */ });
+        if (document.visibilityState === 'visible') {
+          void reg.update().catch(() => { /* offline or blocked — try again next resume */ });
+        }
       });
       reg.addEventListener('updatefound', () => {
         const installing = reg.installing;
         if (!installing) return;
         installing.addEventListener('statechange', () => {
-          // installed + an existing controller means an update, not the first install — the
-          // first install has nothing to "update available" about.
           if (installing.state === 'installed' && navigator.serviceWorker.controller) {
-            showUpdateBanner(reg);
+            showUpdateBanner(reg, chrome);
           }
         });
       });
@@ -148,11 +141,13 @@ function registerServiceWorker(): void {
 /** Called once from main.ts. Registers the service worker in prod, keeps dev clean of any
  * stale worker, and mounts the offline/update banners. Never allowed to throw: a browser with
  * no/blocked service worker support must still boot normally. */
-export function initPwa(): void {
+export function initPwa(chrome: PwaChrome = DEFAULT_CHROME, isProd: boolean = import.meta.env.PROD): void {
+  updateBannerShown = false;
+  updateRequested = false;
   try {
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-      if (import.meta.env.PROD) {
-        registerServiceWorker();
+      if (isProd) {
+        registerServiceWorker(chrome);
       } else {
         // DEV: a worker registered during an earlier production visit to this origin would
         // otherwise serve cached files over the Vite dev server and break hot reload.
@@ -166,7 +161,7 @@ export function initPwa(): void {
     // service workers unsupported/blocked — never break boot
   }
   try {
-    setupOfflineBanner();
+    setupOfflineBanner(chrome);
   } catch {
     // no DOM (shouldn't happen outside tests, which don't call initPwa) — never break boot
   }

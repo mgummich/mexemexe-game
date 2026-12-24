@@ -44,9 +44,9 @@ for (const s of shots) {
     console.error(`verify: ${s.name} fell back to placeholder art for:`, s.missingAssets);
   }
   // fps is gated in e2e/screenshot.spec.ts itself, by the three @perf tests' own scene-appropriate,
-  // measured floors (50 unzoomed, 30 crowded-max on CI, 20 zoomed) — a second, coarser floor here
-  // over every shot could only disagree with those, and for non-perf shots the reading is
-  // load-dependent noise anyway. Printed below for visibility only; it never gates the build.
+  // measured floors (50/45/20 local; 0.6 crowded/reference ratio + 10/15/12 catastrophe floors on CI)
+  // — a second, coarser floor here over every shot could only disagree with those, and for non-perf
+  // shots the reading is load-dependent noise anyway. Printed below for visibility only.
   const vp = s.viewport ? `${s.viewport.width}x${s.viewport.height}` : 'unknown';
   console.log(`verify: ${s.name} scene=${s.scene} seed=${s.seed} fps=${s.fps} viewport=${vp} missingAssets=${s.missingAssets.length}`);
 }

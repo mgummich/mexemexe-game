@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { setMusicContext } from '../audio/music';
-import { PERSONALITY_STYLE, type Personality } from '../ai/ai';
+import type { Personality } from '../ai/ai';
+import { PERSONALITY_STYLE } from '../ui/ai-style';
 import { bus } from '../core/events';
 import { headToHeadRecord, matchStoryKey } from '../core/results-summary';
 import { settings } from '../core/settings';
@@ -67,11 +68,9 @@ export class WinScene extends Phaser.Scene {
     setMusicContext('menu');
     debugApi.scene = 'win';
     const results = data.results ?? [];
-    // per-player card/draw breakdown — only meaningful locally; the playlog never observes
-    // server-driven turns in an online match, so every counter there would just read 0.
-    // ...and pointless when every counter reads 0 (an online match, or a showcase state with no
-    // playlog behind it): "0 cards played" for everyone is a comparison of nothing.
-    const showStats = !data.online && results.some((r) => (r.cardsPlayed ?? 0) > 0);
+    // Per-player card/draw breakdown: shown offline (from playlog) and online (from server
+    // `game_over.stats`), omitted only when every counter reads 0 (e.g. a showcase state).
+    const showStats = results.some((r) => (r.cardsPlayed ?? 0) > 0);
     const showRecord = results.some((r) => this.recordLine(r) !== '');
     const storyKey = results.length > 0 ? matchStoryKey(results, data.stalemate) : null;
     const reaction = this.reactionLine(results);
@@ -162,11 +161,12 @@ export class WinScene extends Phaser.Scene {
     const headlineH = headline ? measure(headline, 9, panelW(360)) + 4 : 0;
     const reactionH = reaction ? measure(reaction, 7, panelW(380)) + 4 : 0;
     const top = vy(95) + off;
+    const onlineTailH = data.online ? 21 : 0; // scoreLine (11) + voteLine (10)
     interface Parts { headline: boolean; record: boolean; stats: boolean; reaction: boolean }
     const contentBottom = (p: Parts) =>
       top + storyH + (p.headline ? headlineH : 0)
       + 36 /* renderResults' fixed offset */ + (p.stats ? STATS_H : 0) + (p.record ? RECORD_H : 0)
-      + (p.reaction ? reactionH : 0);
+      + (p.reaction ? reactionH : 0) + onlineTailH;
     // Fit-priority ladder, cheapest drop first: the results block (avatars + winner) is the one
     // thing that always stays, and the story label is one short line that never costs enough to
     // drop. A short landscape viewport (an iPhone in landscape, or 125% text) sheds the

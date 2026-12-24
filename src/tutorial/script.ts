@@ -1,4 +1,5 @@
 import type { DraftState, GameState, Meld } from '../rules/types';
+import { TUTORIAL_OPPONENT_MELD_IDS } from './fixture';
 
 type StepActionType = 'next' | 'playHandCard' | 'moveTableCard' | 'feito' | 'comprar';
 
@@ -168,28 +169,37 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     phase: 'mexer',
     allowed: [CORRECT, { type: 'feito' }],
     highlightButtons: ['feito'],
-    isComplete: ({ state }) => state.turn >= 2,
+    // Completes once the learner confirms Turn 1 and Dona Cida plays her Turn 2 meld onto the table.
+    isComplete: ({ state }) => state.turn >= 3,
+  },
+  {
+    id: 'opponent-move',
+    textKey: 'tutorial.step11',
+    phase: 'mexer',
+    allowed: [{ type: 'next' }],
+    highlightCardIds: [...TUTORIAL_OPPONENT_MELD_IDS],
+    isComplete: () => false,
   },
   {
     id: 'comprar',
-    textKey: 'tutorial.step11',
+    textKey: 'tutorial.step12',
     phase: 'comprar',
     allowed: [{ type: 'comprar' }],
     highlightButtons: ['comprar'],
-    // turn 2 (feito) -> 3 (ai draw) -> 4 (this draw)
-    isComplete: ({ state }) => state.turn >= 4,
+    // Turn 3 (human draw) -> Turn 4 (Dona Cida draw) -> Turn 5 (human final turn)
+    isComplete: ({ state }) => state.turn >= 5,
   },
   {
     id: 'win',
-    textKey: 'tutorial.step12',
+    textKey: 'tutorial.step13',
     phase: 'bater',
     allowed: [
       { type: 'playHandCard', cardId: 'diamonds-9-d0' },
-      { type: 'playHandCard', cardId: 'diamonds-7-d0' },
+      { type: 'playHandCard', cardId: 'spades-13-d0' },
       CORRECT,
       { type: 'feito' },
     ],
-    highlightCardIds: ['diamonds-9-d0', 'diamonds-7-d0'],
+    highlightCardIds: ['diamonds-9-d0', 'spades-13-d0'],
     highlightButtons: ['feito'],
     isComplete: ({ state }) => state.winnerId !== null,
   },

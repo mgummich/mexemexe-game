@@ -590,33 +590,6 @@ function pickBest(candidates: Candidate[], budget: SearchBudget): AiDecision {
   };
 }
 
-export type EmoteKey = 'excited' | 'thinking' | 'annoyed' | 'happy' | 'sleepy' | 'confident';
-
-/** Per-personality presentation constants — pace, emotes, characterful line keys (see i18n `ai.line.*`).
- * Data only; no behavioural branching lives here. `thinkMs` is a base for GameScene's turn delay
- * (presentation-only, capped, skipped under reducedMotion/headless — see GameScene.aiThinkDelay). */
-export const PERSONALITY_STYLE: Record<
-  Personality,
-  { thinkMs: number; emoteBig: EmoteKey; emoteSmall: EmoteKey; emoteDraw: EmoteKey; thinkEmote: EmoteKey }
-> = {
-  // AI-02: `thinkEmote` is the pre-move "considering the table" tell (GameScene.onTurnStart),
-  // distinct per personality instead of one generic pause — calm patience for Cida, eager fidget
-  // for Juninho, quiet calculation for Bia, half-asleep for Zé, matching each one's `ai.line.*`.
-  cida: { thinkMs: 900, emoteBig: 'happy', emoteSmall: 'thinking', emoteDraw: 'thinking', thinkEmote: 'thinking' },
-  juninho: { thinkMs: 250, emoteBig: 'confident', emoteSmall: 'excited', emoteDraw: 'annoyed', thinkEmote: 'excited' },
-  bia: { thinkMs: 600, emoteBig: 'happy', emoteSmall: 'excited', emoteDraw: 'thinking', thinkEmote: 'confident' },
-  ze: { thinkMs: 700, emoteBig: 'confident', emoteSmall: 'happy', emoteDraw: 'sleepy', thinkEmote: 'sleepy' },
-};
-
-/** Presentation-only pace of an AI's "thinking" pause. Never changes what the AI decides. Declared
- * here rather than next to the setting that stores it: `settings` reads it, the AI owns it, and
- * the other direction was the type-only import cycle in ARCH-012. */
-export type AiSpeed = 'instant' | 'fast' | 'normal' | 'slow';
-
-/** Presentation-only multiplier on an AI's pre-move "thinking" pause. Never touches the search
- * budget: a faster pace shows the same decision sooner, it does not make the AI weaker. */
-export const AI_SPEED_SCALE: Record<AiSpeed, number> = { instant: 0, fast: 0.5, normal: 1, slow: 1.8 };
-
 /**
  * Why this personality made this move, as data. Reads the engine's own trace — what the search
  * structurally did — instead of pattern-matching the prose it wrote about itself, which is what

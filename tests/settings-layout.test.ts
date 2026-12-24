@@ -13,6 +13,9 @@ import {
   cosmeticsPanelTop,
   cosmeticsRowY,
   ROW_PITCH,
+  RULES_TOPIC_DX,
+  RULES_TOPIC_W,
+  RULES_TOPICS,
   rulesBox,
   rulesBtnH,
   SETTINGS_PANEL_H,
@@ -102,5 +105,21 @@ describe.each([[false], [true]])('rules panel geometry (secondary footer button:
     expect(b.contentTop + b.contentAreaH).toBeLessThanOrEqual(firstFooterTop + 0.5);
     if (hasSecondary) expect(b.closeY - b.secondaryY).toBeGreaterThanOrEqual(btnH);
     expect(b.closeY + btnH / 2).toBeLessThanOrEqual(b.top + b.h);
+    expect(b.topicY).toBeGreaterThan(b.contentTop);
+    expect(b.topicContentTop).toBeGreaterThan(b.topicY);
+    expect(b.topicAreaH).toBeGreaterThan(0);
+  });
+});
+
+describe('rules topic pills', () => {
+  it('fit four non-overlapping section pills clearing the coarse touch width floor', () => {
+    expect(RULES_TOPICS).toHaveLength(RULES_TOPIC_DX.length);
+    for (let i = 1; i < RULES_TOPIC_DX.length; i++) {
+      const pitch = RULES_TOPIC_DX[i]! - RULES_TOPIC_DX[i - 1]!;
+      expect(pitch).toBeGreaterThanOrEqual(RULES_TOPIC_W + 2);
+      expect(pitch).toBeGreaterThanOrEqual(34);
+    }
+    const span = RULES_TOPIC_DX.at(-1)! - RULES_TOPIC_DX[0]! + RULES_TOPIC_W;
+    expect(span).toBeLessThanOrEqual(254 - 16);
   });
 });

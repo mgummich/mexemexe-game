@@ -1,5 +1,7 @@
 import Phaser from 'phaser';
-import { AI_SPEED_SCALE, PERSONALITY_STYLE, type EmoteKey, type Personality } from '../ai/ai';
+import type { Personality } from '../ai/ai';
+import { AI_SPEED_SCALE, PERSONALITY_STYLE, type EmoteKey } from '../ui/ai-style';
+import { helperFlags } from '../ui/helpers';
 import { playSfx } from '../audio/sfx';
 import { setMusicContext } from '../audio/music';
 import { CARD_H, CARD_W } from '../assets/manifest';
@@ -7,6 +9,7 @@ import { rankLabel, SUIT_CHAR } from '../assets/fallbacks';
 import { settings } from '../core/settings';
 import { bus } from '../core/events';
 import { onAppHidden, onAppVisible } from '../core/lifecycle';
+import { isOffline } from '../core/pwa';
 import { haptic } from '../core/haptics';
 import { playlog } from '../core/playlog';
 import type { ActionOutcome, GameAction } from '../game-state/actions';
@@ -52,7 +55,7 @@ import {
 } from '../table/hand-melds';
 import { resolveCardTapDestination } from '../table/tap-destination';
 import { meldSplitIndices, pinchZoomStep, ZOOM_FLOORS, zoomStepIn, zoomStepOut } from '../table/zoom';
-import { buildTutorialState } from '../tutorial/fixture';
+import { buildTutorialState, tutorialOpponentAction } from '../tutorial/fixture';
 import { TutorialDirector, type TutorialAction } from '../tutorial/director';
 import { FEEL, feelMs, moveWeight, WEIGHT_BAND, type FeelBand } from '../ui/feel';
 import { openPauseMenu } from '../ui/pause-menu';
@@ -667,7 +670,7 @@ export class GameScene extends Phaser.Scene {
         // existing reconnecting/resync path rather than inventing a new one: nudge a fresh state
         // if the socket claims to still be open, or kick the existing connect()/reconnect flow
         // (which drives onOnlineStatusChange's own notice text) if it isn't.
-        if (this.online) {
+        if (this.online && !isOffline()) {
           const status = this.net!.getStatus();
           if (status === 'open') this.net!.requestResync();
           // Already mid-loop: pull the next attempt forward rather than opening a second socket
@@ -902,29 +905,37 @@ export class GameScene extends Phaser.Scene {
     const state = this.online.applyGameOver(msg.view);
     const winner = state.players.find((p) => p.id === msg.winnerId) ?? null;
     playSfx(this, 'sfx-win');
-    // Online turns are server-driven and never write to the local playlog, so reading
-    // playlog.summary() here was never actually observing this match — only whatever a PRIOR
-    // local match (same page load, same p0/p1 ids) happened to leave behind, which
-    // matchStoryKey/WinScene would then read as this match's confirms/draws/cardsPlayed. An
-    // online result has no local counters to report, ever — say so directly instead of reading a
-    // log this match can't have written to.
-    const results = state.players.map((p, i) => ({
-      name: p.name,
-      cardsLeft: p.hand.length,
-      isWinner: p.id === msg.winnerId,
-      avatarKey: this.avatarKey(i),
-      turnsPlayed: 0,
-      cardsPlayed: 0,
-      draws: 0,
-    }));
+    // Aggregate per-seat round counters come from the server's `game_over.stats` payload (never
+    // from the local playlog, which only observes offline matches).
+    const statsByIndex = new Map<number, { turnsPlayed: number; cardsPlayed: number; draws: number }>();
+    for (const s of msg.stats ?? []) {
+      const idx = this.online.playerIndexOf(s.seat);
+      if (idx >= 0) statsByIndex.set(idx, s);
+    }
+    const results = state.players.map((p, i) => {
+      const s = statsByIndex.get(i);
+      return {
+        name: p.name,
+        cardsLeft: p.hand.length,
+        isWinner: p.id === msg.winnerId,
+        avatarKey: this.avatarKey(i),
+        turnsPlayed: s?.turnsPlayed ?? 0,
+        cardsPlayed: s?.cardsPlayed ?? 0,
+        draws: s?.draws ?? 0,
+      };
+    });
     const client = this.net!;
     const { code, seat } = this.online;
     // The room survives a finished match now, so the results screen needs the way back into it.
-    // The winning move is named in public terms the server already publishes — how many cards the
-    // winner put down — never the cards themselves.
+    // The winning move is named in public terms (cards played + public table cards rearranged).
     const mover = msg.winningMove ? state.players[this.online!.playerIndexOf(msg.winningMove.seat)] : undefined;
+    const moved = msg.winningMove?.cardsMoved ?? 0;
     const winningMoveText = mover && msg.winningMove
-      ? plural('game.lastMove.played', msg.winningMove.cardsPlayed, { name: mover.name })
+      ? t(lastMoveKey(msg.winningMove.cardsPlayed, moved), {
+          name: mover.name,
+          n: msg.winningMove.cardsPlayed,
+          m: moved,
+        })
       : '';
     this.time.delayedCall(400, () => {
       gotoScene(this, 'win', {
@@ -1189,9 +1200,11 @@ export class GameScene extends Phaser.Scene {
     if (!this.dealPending) this.announceTurn(false);
 
     if (this.tutorialDirector) {
-      // tutorial opponent: no thinking, always draws so the human's next scripted turn arrives fast
+      // Tutorial opponent: Dona Cida plays a scripted meld on Turn 2 and draws on Turn 4.
       this.aiTimer = this.time.delayedCall(500, () => {
-        this.dispatch({ type: 'drawAndEndTurn', actorIndex: this.state().activePlayerIndex });
+        const action = tutorialOpponentAction(this.state());
+        if (action.type === 'confirmTurn') playSfx(this, 'sfx-snap', 0.45);
+        this.dispatch(action);
         if (this.state().phase === 'playing') this.renderAll();
       });
     } else {
@@ -3168,7 +3181,7 @@ export class GameScene extends Phaser.Scene {
 
     // Beginner: auto-open the first invalid meld's tooltip so the reason is visible without a
     // tap/hover. Only one at a time (first meld in table order) so a crowded table doesn't get covered.
-    if (interactive && settings.helperFlags().autoShowInvalidReason) {
+    if (interactive && helperFlags(settings.helperMode()).autoShowInvalidReason) {
       const firstInvalid = melds.find((m) => invalidReasons.has(m.id));
       const zone = firstInvalid && this.meldZones.find((z) => z.meldId === firstInvalid.id);
       if (firstInvalid && zone) {
@@ -3262,7 +3275,7 @@ export class GameScene extends Phaser.Scene {
   private reasonLineText(ok: boolean, analysis: DraftAnalysis): string {
     const reason = this.blockingReasonText(analysis);
     if (ok || !this.editor) return reason;
-    if (!settings.helperFlags().doneChecklist) {
+    if (!helperFlags(settings.helperMode()).doneChecklist) {
       // Without the checklist, the reason line is the only place the count can live.
       const tail = this.unresolvedCountText(analysis.invalidMelds.length);
       return tail ? `${reason} ${tail}` : reason;
@@ -4544,7 +4557,7 @@ export class GameScene extends Phaser.Scene {
       if (interactive && this.ui.selectedCardId !== null) {
         wsBg.setInteractive({ useHandCursor: true });
         wsBg.on('pointerup', () => this.placeSelected('meld', this.ui.mexeEditorMeldId ?? null));
-        const flags = settings.helperFlags();
+        const flags = helperFlags(settings.helperMode());
         if (flags.legalDestinationsOnSelect || flags.ghostPreview !== 'off') {
           const targets = this.computeSnapTargetsFor(this.ui.selectedCardId);
           this.selectionTargets = targets;
@@ -4898,7 +4911,7 @@ export class GameScene extends Phaser.Scene {
     }
     const target = snapTargetFor(this.snapTargets, zone ? zone.meldId : null);
     if (zone && target?.status === 'legal') haptic('tick');
-    if (!target || settings.helperFlags().ghostPreview === 'off') {
+    if (!target || helperFlags(settings.helperMode()).ghostPreview === 'off') {
       this.clearGhostPreview();
       return;
     }
@@ -5125,7 +5138,7 @@ export class GameScene extends Phaser.Scene {
     const heldSprite = this.cardSprites.find((s) => s.getData('cardId') === this.ui.selectedCardId);
     if (this.ui.selectedCardId !== null && !heldSprite) this.ui.selectedCardId = null; // undo/reset ate it
 
-    const flags = settings.helperFlags();
+    const flags = helperFlags(settings.helperMode());
     if (this.ui.selectedCardId === null) {
       this.selectionTargets = [];
       this.snapTargets = [];

@@ -41,23 +41,12 @@ is provisional and awaiting playtest evidence.**
 
 ## Planned next
 
-- **Tutorial depth** — multi-turn steps: confirm a turn, then watch an opponent
-  move.
-- **Rules panel sectioning** — the in-game help is one long panel; split it by
-  topic.
-- **Playtest hardening** — the two flaky specs on record were addressed, and
-  then measured: `@perf` tests read fps over their own window and now report every
-  window they measured (`measureFpsSamples` in `e2e/screenshot.spec.ts`), so a
-  failure says whether one window or all of them dropped. The CI floors still hold
-  numbers measured under the old lifetime-average read — floors with slack until a
-  CI run re-measures them.
+- **Human playtest sessions & Speed tuning** — run and log real human sessions
+  against [PLAYTEST_GUIDE.md](PLAYTEST_GUIDE.md) to calibrate the provisional
+  Speed Mode constants (Blitz, Time Attack, Tempo).
 
 ## Deferred
 
-- **Online result stats** — needs a protocol change (the client never observes
-  per-turn state locally). Deliberately postponed rather than faked with zeros.
-  Online *rematch* itself is shipped: a finished room is recycled back to its
-  lobby on the same code (see [MULTIPLAYER.md](MULTIPLAYER.md) §3).
 - **Sprite pooling in the render loop** — measured at 59 fps with 21 sprites
   and 20 zones; revisit only if a lower-end target dips below 50.
 - **Continuous responsive layout** — portrait is a second authored layout, not
