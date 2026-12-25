@@ -260,4 +260,18 @@ describe('server/app — constructible dispatcher & orchestration (ARCH-013)', (
       expect(ws.ofType('error')).toEqual([]);
     }
   });
+
+  it('OM-41: a group refused by a full server is matched by the sweep once a room frees up', () => {
+    const h = makeHarness({ maxRooms: 1 });
+    const host = h.connect('10.0.0.9').ws;
+    h.send(host, { type: 'create_room', name: 'H' });
+    const waiting = [1, 2].map((i) => h.connect(`10.0.0.${i}`).ws);
+    for (const ws of waiting) h.send(ws, { type: 'join_queue', name: 'P', target: 2 });
+    h.app.sweep();
+    for (const ws of waiting) expect(ws.ofType('game_started')).toEqual([]);
+
+    h.send(host, { type: 'leave_room' });
+    h.app.sweep();
+    for (const ws of waiting) expect(ws.ofType('game_started').length).toBe(1);
+  });
 });

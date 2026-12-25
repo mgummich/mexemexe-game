@@ -701,6 +701,9 @@ export function createServerApp<S extends Sock>(opts: ServerAppOptions) {
         if (state) state.queueToken = null;
         if (sock) send(sock, queueState('expired', entry));
       }
+      // A group refused by a full server went back to the queue; nothing but another join would
+      // look at it again, however many rooms have closed since.
+      attemptMatches();
       pruneCounters(roomCreatesByIp, now(), ROOM_CREATE_WINDOW_MS);
     },
 

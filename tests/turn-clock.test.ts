@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { TURN_CRITICAL_MS, turnClockReadout } from '../src/ui/turn-clock';
+import { TIMER_PRESETS, type RoomSettings } from '../src/net/protocol';
+import { onlineTurnBudgetMs, TURN_CRITICAL_MS, turnClockReadout } from '../src/ui/turn-clock';
 
 /**
  * The online clock used to be arithmetic inlined in a 4,500-line scene, reachable only through a
@@ -69,5 +70,25 @@ describe('adrenaline', () => {
     const gone = turnClockReadout(0, 0, 4_000, 7_000).scale;
     expect(entering).toBeLessThan(halfway);
     expect(halfway).toBeLessThan(gone);
+  });
+});
+
+describe('online turn budget', () => {
+  const custom: RoomSettings = { ...TIMER_PRESETS.timeattack, timerMode: 'custom', turnMs: 10_000 };
+
+  it('is the seat clock at the start of the turn in any room that deals personal clocks', () => {
+    for (const settings of [TIMER_PRESETS.timeattack, custom]) {
+      expect(onlineTurnBudgetMs(settings, 60_000, null)).toBe(60_000);
+      // A later frame in the same turn keeps the latched budget.
+      expect(onlineTurnBudgetMs(settings, 12_000, 60_000)).toBe(60_000);
+    }
+    // 4s left of a 60s clock is critical, whatever per-turn number the custom room also carries.
+    const budget = onlineTurnBudgetMs(custom, 60_000, null);
+    expect(turnClockReadout(4_000, 0, custom.warnMs, budget).tone).toBe('critical');
+  });
+
+  it('is the per-turn allowance everywhere else', () => {
+    expect(onlineTurnBudgetMs(TIMER_PRESETS.fast, 1_000, null)).toBe(TIMER_PRESETS.fast.turnMs);
+    expect(onlineTurnBudgetMs({ ...custom, startClockMs: 0 }, 1_000, null)).toBe(10_000);
   });
 });

@@ -3364,6 +3364,34 @@ test('tempo-clock-out: a Tempo clock that reaches zero ends the match', async ({
   });
 });
 
+// A phone call must not cost a turn (Blitz) or the match (Tempo). No screenshot: the evidence is that
+// nothing happened. `document.hidden` has no Playwright control, so both getters are redefined.
+for (const mode of ['easy', 'tempo']) {
+  test(`hidden-app-holds-local-clock: ${mode === 'easy' ? 'Blitz' : 'Tempo'} does not run while backgrounded`, async ({ page }) => {
+    await page.goto(`/?seed=77&showcase=mexe&blitz=${mode}&panic=0&breath=0`);
+    await page.waitForFunction(() => window.__MEXE__?.scene === 'game' && window.__MEXE__.mexe !== null && !window.__MEXE__.dealing);
+    const setHidden = (hidden: boolean): Promise<void> =>
+      page.evaluate((h) => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => h });
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (h ? 'hidden' : 'visible') });
+        document.dispatchEvent(new Event('visibilitychange'));
+        // iOS Safari sends both; the second signal must not lose the first one's hold.
+        window.dispatchEvent(new Event(h ? 'pagehide' : 'pageshow'));
+      }, hidden);
+    const before = await page.evaluate(() => window.__MEXE__.state!()!.turn);
+    await setHidden(true);
+    await jumpClock(page, 10 * 60_000);
+    await setHidden(false);
+    await page.waitForTimeout(4000); // clock ticks, plus the beat a lost Tempo match waits before its result screen
+    expect(await page.evaluate(() => window.__MEXE__.scene)).toBe('game');
+    expect(await page.evaluate(() => window.__MEXE__.state!()!.turn)).toBe(before);
+    // The hold ends with the resume: the clock still runs out afterwards.
+    await jumpClock(page, 10 * 60_000);
+    await page.waitForFunction((t) => window.__MEXE__.scene === 'win' || (window.__MEXE__.state?.()?.turn ?? t) > t, before, { timeout: 10_000 });
+    expect(await page.evaluate(() => window.__MEXE__.errors)).toEqual([]);
+  });
+}
+
 test('blitz-last-breath: a local match says why the clock came back', async ({ page }) => {
   await capture(page, '/?seed=77&showcase=mexe&blitz=easy&panic=0&breath=1', 'blitz-last-breath', async (p) => {
     await p.waitForFunction(() => window.__MEXE__.scene === 'game' && window.__MEXE__.mexe !== null && !window.__MEXE__.dealing);

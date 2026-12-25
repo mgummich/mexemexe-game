@@ -6,14 +6,8 @@
  * and broadcast, and this is arithmetic over the settings it happens to hold. The arithmetic
  * itself lives one layer further down still, in `src/game-state/timing.ts`, shared with the client.
  */
-import type { RoomSettings } from '../src/net/protocol';
+import { isTimeAttack, type RoomSettings } from '../src/net/protocol';
 import { IDLE_CLOCK, spendClock, startTurn, type Assists, type TurnClock } from '../src/game-state/timing';
-
-/** A room has personal clocks exactly when it deals one. One answer, whatever the preset is
- * called — a custom room with a starting clock is a Time Attack room. */
-export function isTimeAttack(settings: RoomSettings): boolean {
-  return settings.startClockMs > 0;
-}
 
 /** The room's assistance, as the timing domain reads it. Each part is off at its own zero. */
 export function assistsOf(settings: RoomSettings): Assists {

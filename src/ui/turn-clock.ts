@@ -7,6 +7,8 @@
  * reaching zero here shows `0s` rather than ending anything — the server's own tick does that
  * (docs/MULTIPLAYER.md §7b).
  */
+import { isTimeAttack, type RoomSettings } from '../net/protocol';
+
 export type TurnClockTone = 'muted' | 'warning' | 'critical';
 
 export interface TurnClockReadout {
@@ -39,6 +41,17 @@ const CRITICAL_SCALE = 1.25;
 function adrenalineOf(msLeft: number, criticalMs: number): number {
   if (msLeft > criticalMs || criticalMs <= 0) return 0;
   return Math.min(1, (criticalMs - msLeft) / criticalMs);
+}
+
+/**
+ * The allowance an online turn is measured against. A personal clock has no per-turn allowance: the
+ * budget *is* whatever the seat's clock held when the turn began, so it is latched on the turn change
+ * (`latchedMs`, null on a new turn) — otherwise the critical window would shrink along with the clock
+ * it measures.
+ */
+export function onlineTurnBudgetMs(settings: RoomSettings, msLeft: number | null, latchedMs: number | null): number {
+  if (!isTimeAttack(settings)) return settings.turnMs;
+  return latchedMs ?? msLeft ?? 0;
 }
 
 /**

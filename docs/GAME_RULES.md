@@ -80,7 +80,7 @@ of a turn.
 (Easy 12s, Medium 9s, Hard 7s, Expert 5s, or Custom): Blitz gives the human seat a fixed budget per
 turn, the scene owns that deadline (there is no server in a local
 match), and running out does exactly what a timeout does online — drop the draft, draw one card,
-end the turn. The clock stops while the pause overlay is up, and AI seats keep their own pace.
+end the turn. The clock stops while the pause overlay is up or the app is in the background, and AI seats keep their own pace.
 Two assists, each switchable on its own: the Panic Button (one emergency extension, spent by
 tapping the clock) and Last Breath (a short extra window when the clock reaches zero, once per
 turn). Expert brings neither.
