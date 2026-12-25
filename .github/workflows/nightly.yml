@@ -212,7 +212,7 @@ jobs:
     # check-verify-multiplayer.mjs (all three engines demanded, since nothing here is engine-
     # limited).
     #
-    # Six shards, ONE worker each, same as ci.yml and for the same reason. This job was red every
+    # Six shards, ONE worker each, for the same reason as ci.yml. This job was red every
     # night from 2026-09-16 to 2026-09-20 on `page.waitForFunction` timeouts (OD-28/OD-29, OM-07,
     # LB-17, LB-18) — never a product failure, always the runner. It runs strictly more tests
     # concurrently than anything else: every engine's lobby replay, the iOS spec and @chaos on top

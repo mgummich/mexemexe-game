@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getLocale, setLocale, t as translate } from '../src/localization/i18n';
@@ -11,6 +12,16 @@ import { advancedRowY, AdvancedRow, aiRowY, AiRow, audioRowY, AudioRow, cosmetic
 import { pickProfile } from '../src/ui/viewport';
 
 const OUT_DIR = 'docs/screenshots';
+const PARTS_DIR = path.join(OUT_DIR, 'verify-log-parts');
+/**
+ * Each worker owns one evidence shard, rewritten after every shot; scripts/check-verify.mjs merges
+ * them. A UUID because worker indexes restart in every invocation and pids repeat across CI
+ * machines, so either could let one shard overwrite another and silently drop its shots.
+ *
+ * Not an afterAll: Playwright hands out the tests of a file with a beforeAll/afterAll in fixed
+ * blocks, which leaves CI shards uneven or empty (docs/TESTING.md, "CI").
+ */
+const PART_PATH = path.join(PARTS_DIR, `${randomUUID()}.json`);
 
 interface ShotLog {
   name: string;
@@ -66,6 +77,8 @@ async function snap(page: Page, name: string): Promise<void> {
     missingAssets: api.missingAssets,
     validation: api.validation,
   });
+  fs.mkdirSync(PARTS_DIR, { recursive: true });
+  fs.writeFileSync(PART_PATH, JSON.stringify({ generatedAt: new Date().toISOString(), shots: logs }, null, 2));
   expect(api.errors, `page errors in ${name}`).toEqual([]);
 }
 
@@ -3312,26 +3325,6 @@ test.describe('small phone SE & mobile UX polish', () => {
       expect(validation.ok).toBe(true);
     });
   });
-});
-
-test.afterAll(() => {
-  // Each worker writes its own shard — no read-modify-write, so concurrent workers (fullyParallel)
-  // can never race on the same file. scripts/check-verify.mjs merges every shard (by shot name,
-  // later shard wins) into verify-log.json itself. `npm run screenshot`/CI run this file twice (a
-  // serial @perf pass first (cold runner, unretried, so it measures a real regression), then a
-  // parallel pass with MEXE_KEEP_VERIFY_LOG=1 so its global-setup doesn't wipe the first pass's
-  // shards) — but Playwright numbers TEST_WORKER_INDEX from 0 in *every* invocation, so "worker 0"
-  // from the second pass would otherwise overwrite "worker 0" from the first pass's shard file
-  // and silently drop its shots. process.pid is
-  // unique per worker process, including across separate invocations, so folding it into the
-  // filename (not just as a fallback) is what actually kills that clobber.
-  const PARTS_DIR = path.join(OUT_DIR, 'verify-log-parts');
-  fs.mkdirSync(PARTS_DIR, { recursive: true });
-  const shard = `${process.env.TEST_WORKER_INDEX ?? process.pid}-${process.pid}`;
-  fs.writeFileSync(
-    path.join(PARTS_DIR, `${shard}.json`),
-    JSON.stringify({ generatedAt: new Date().toISOString(), shots: logs }, null, 2),
-  );
 });
 
 // Phase 4 of the Speed Modes roadmap: local Blitz. Runtime evidence that the clock is rendered in
