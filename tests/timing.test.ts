@@ -286,8 +286,14 @@ describe('Heat and Overheat', () => {
     expect(heatLevel(h, HEAT)).toBe('warm');
   });
 
+  it('changes level exactly at a third and two thirds of the way up', () => {
+    const at = (heat: number) => heatLevel({ heat, cooldown: 0 }, { ...HEAT, overheatAt: 100 });
+    expect([32, 33, 65, 66].map(at)).toEqual(['calm', 'warm', 'warm', 'hot']);
+  });
+
   it('overheats at the ceiling, and the cooldown ends by itself', () => {
-    let h = { heat: 80, cooldown: 0 };
+    expect(noteHeat({ heat: 59, cooldown: 0 }, HEAT, true, false)).toEqual({ heat: 89, cooldown: 0 });
+    let h = { heat: 60, cooldown: 0 };
     h = noteHeat(h, HEAT, true, false);
     expect(h).toEqual({ heat: 0, cooldown: 2 });
     expect(heatLevel(h, HEAT)).toBe('overheat');
@@ -320,6 +326,9 @@ describe('Tempo', () => {
     const normal = noteTempoTurn(NEW_TEMPO, TEMPO_DEFAULTS, HEAT, calm);
     const desperate = noteTempoTurn(NEW_TEMPO, TEMPO_DEFAULTS, HEAT, { ...calm, clockShare: 0.1 });
     expect(desperate.tempo).toBe(normal.tempo * 2);
+    // A quarter of the clock is already low.
+    const at = (clockShare: number) => noteTempoTurn(NEW_TEMPO, TEMPO_DEFAULTS, HEAT, { ...calm, clockShare }).tempo;
+    expect([at(0.25), at(0.26)]).toEqual([normal.tempo * 2, normal.tempo]);
   });
 
   it('Freeze and Recover buy time; Surge buys gain and pays in Heat', () => {
@@ -336,13 +345,19 @@ describe('Tempo', () => {
     expect(surge.state.surgeTurns).toBe(TEMPO_DEFAULTS.surgeTurns);
     // Already surging: refused rather than stacked.
     expect(useTempo(surge.state, TEMPO_DEFAULTS, 'surge').granted).toBe(false);
-    // A surging turn heats even when it was not a close call.
-    expect(noteTempoTurn(surge.state, TEMPO_DEFAULTS, HEAT, calm).heat.heat).toBeGreaterThan(0);
+    // A surging turn heats in full even when it was calm: playing in rhythm does not cool it.
+    expect(noteTempoTurn(surge.state, TEMPO_DEFAULTS, HEAT, calm).heat.heat).toBe(HEAT.perCloseCallMs);
   });
 
   it('refuses everything it cannot pay for', () => {
     expect(useTempo(NEW_TEMPO, TEMPO_DEFAULTS, 'freeze').granted).toBe(false);
-    expect(useTempo({ ...NEW_TEMPO, tempo: 12 }, TEMPO_DEFAULTS, 'recover').granted).toBe(true);
+    for (const ability of ['freeze', 'recover', 'surge'] as const) {
+      const cost = { freeze: TEMPO_DEFAULTS.freezeCost, recover: TEMPO_DEFAULTS.recoverCost, surge: TEMPO_DEFAULTS.surgeCost }[ability];
+      expect(useTempo({ ...NEW_TEMPO, tempo: cost - 1 }, TEMPO_DEFAULTS, ability).granted).toBe(false);
+      const exact = useTempo({ ...NEW_TEMPO, tempo: cost }, TEMPO_DEFAULTS, ability);
+      expect(exact.granted).toBe(true);
+      expect(exact.state.tempo).toBe(0);
+    }
   });
 
   it('an overheated seat has no powers and earns nothing while it cools', () => {

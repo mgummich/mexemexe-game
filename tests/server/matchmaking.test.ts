@@ -170,6 +170,15 @@ describe('group formation', () => {
     expect(queue.takeGroups()[0]!.map((e) => e.token)).toEqual(entries.map((e) => e.token));
   });
 
+  it('OM-30: a restored group goes back ahead of whoever queued after it', () => {
+    const queue = testQueue();
+    const entries = fill(queue, [2, 2]);
+    const [group] = queue.takeGroups();
+    fill(queue, [2], 2000);
+    queue.restore(group!);
+    expect(queue.takeGroups()[0]!.map((e) => e.token)).toEqual(entries.map((e) => e.token));
+  });
+
   it('OM-37: a load of mixed entries produces unique assignments and legal group sizes', () => {
     const queue = testQueue({ maxEntries: 500 });
     const targets: QueueTarget[] = [];

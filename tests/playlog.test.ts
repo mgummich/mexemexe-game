@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventBus, type GameEvents } from '../src/core/events';
 import type { MatchEvent } from '../src/game-state/match';
 import { playlog } from '../src/core/playlog';
@@ -21,6 +21,10 @@ function fakeMatch() {
     },
   };
 }
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 beforeEach(() => {
   playlog.setEnabled(true);
@@ -129,16 +133,17 @@ describe('playlog', () => {
     expect(perPlayer.p1).toEqual({ cardsPlayed: 0, draws: 1, confirms: 0 });
   });
 
-  it('records how long the table stayed invalid, and against which reasons', async () => {
+  it('records how long the table stayed invalid, and against which reasons', () => {
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1_000);
     playlog.noteTableValidity(false, ['reason.groupSize', 'reason.runGap']);
     playlog.noteTableValidity(false, ['reason.groupSize']); // still the same span — no new entry
-    await new Promise((r) => setTimeout(r, 20));
+    now.mockReturnValue(1_020);
     playlog.noteTableValidity(true, []);
     const spans = playlog.entries().filter((e) => e.type === 'table:invalid');
     expect(spans.length).toBe(1);
     expect(spans[0]!.data!.reasons).toBe('reason.groupSize,reason.runGap');
     const summary = playlog.summary();
-    expect(summary.tableInvalidTotalMs).toBeGreaterThanOrEqual(15);
+    expect(summary.tableInvalidTotalMs).toBe(20);
     // The whole span is charged to each reason it started with.
     expect(summary.tableInvalidByReason['reason.groupSize']).toBe(summary.tableInvalidTotalMs);
     expect(summary.tableInvalidByReason['reason.runGap']).toBe(summary.tableInvalidTotalMs);
@@ -147,10 +152,12 @@ describe('playlog', () => {
   it('closes an open invalid span at the turn boundary, so an abandoned table still counts', () => {
     const match = fakeMatch();
     playlog.attachMatch(match);
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1_000);
     playlog.noteTableValidity(false, ['reason.groupSize']);
+    now.mockReturnValue(1_500);
     match.emit({ type: 'turn:drawn', playerId: 'p0' });
     expect(playlog.entries().map((e) => e.type)).toEqual(['table:invalid', 'turn:drawn']);
-    expect(playlog.summary().tableInvalidByReason['reason.groupSize']).toBeGreaterThanOrEqual(0);
+    expect(playlog.summary().tableInvalidByReason['reason.groupSize']).toBe(500);
   });
 
   it('records drops by outcome and pointer kind, and counts undo-after-drop', () => {

@@ -49,6 +49,7 @@ let setMusicContext: typeof import('../src/audio/music').setMusicContext;
 let startMusic: typeof import('../src/audio/music').startMusic;
 let debugApi: typeof import('../src/verification/debug-api').debugApi;
 
+let firstTrack = '';
 const track = (): string => debugApi.music?.().track ?? '';
 
 beforeAll(async () => {
@@ -57,7 +58,9 @@ beforeAll(async () => {
   ({ debugApi } = await import('../src/verification/debug-api'));
   // reducedMotion makes fades instant, so a track swap lands synchronously.
   settings.update({ reducedMotion: true, musicEnabled: true, muted: false, musicVolume: 50, musicContextAware: true });
+  setMusicContext('game'); // chosen before there is an audio element to swap
   startMusic();
+  firstTrack = track();
 });
 
 beforeEach(() => {
@@ -77,6 +80,10 @@ describe('the track is not fetched before it is wanted', () => {
 });
 
 describe('music track changes', () => {
+  it('a context chosen before music starts picks the first track', () => {
+    expect(firstTrack).toMatch(/full-song/);
+  });
+
   it('keeps playing the same track across turn flips between game and mexe', () => {
     setMusicContext('game');
     const playing = track();

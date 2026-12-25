@@ -13,7 +13,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RoomManager } from '../../server/rooms';
 import { MAX_ROOM_LISTINGS } from '../../src/net/protocol';
-import { allSeatsReady, Client, startServer, stopServer, type Server } from './harness';
+import { freePort, allSeatsReady, Client, startServer, stopServer, type Server } from './harness';
 
 /** Every field a browser card is allowed to carry. Nothing else may appear in a listing. */
 const LISTING_KEYS = ['code', 'hostName', 'players', 'capacity', 'status', 'timerMode'];
@@ -75,13 +75,14 @@ describe('OD listing projection (RoomManager)', () => {
 });
 
 describe('OD discovery over the wire', () => {
-  const PORT = 8820;
+  let PORT = 0;
   let server: Server;
 
   beforeAll(async () => {
     // Deliberately the real, unraised budgets: this block creates eight rooms from one source
     // address, well inside the shipped per-source create limit. A test that had to widen a
     // production limit to pass would be testing a server nobody runs.
+    PORT = await freePort();
     server = await startServer(PORT, { MEXE_TEST_SEED: '7' });
   }, 30_000);
 
@@ -266,10 +267,11 @@ describe('OD discovery over the wire', () => {
 describe('OD-23/OD-26/OD-27 discovery abuse is bounded, and private play survives it', () => {
   // Its own process: the point of the test is to exhaust a budget, which would change the
   // meaning of every other test sharing the source address.
-  const PORT = 8821;
+  let PORT = 0;
   let server: Server;
 
   beforeAll(async () => {
+    PORT = await freePort();
     server = await startServer(PORT, { MEXE_TEST_SEED: '8' });
   }, 30_000);
 

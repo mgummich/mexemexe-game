@@ -12,7 +12,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RoomManager } from '../../server/rooms';
 import { REACTIONS } from '../../src/net/protocol';
-import { Client, startServer, stopServer, type Server } from './harness';
+import { freePort, Client, startServer, stopServer, type Server } from './harness';
 
 /** A listed room with `n` occupied seats, host on seat 0. */
 function listedRoom(rooms: RoomManager, names: string[]): string {
@@ -155,10 +155,11 @@ describe('OP public room model (RoomManager)', () => {
 });
 
 describe('OP public rooms over the wire', () => {
-  const PORT = 8824;
+  let PORT = 0;
   let server: Server;
 
   beforeAll(async () => {
+    PORT = await freePort();
     server = await startServer(PORT, { MEXE_TEST_SEED: '11' });
   }, 30_000);
 
@@ -261,7 +262,8 @@ describe('OP public rooms over the wire', () => {
     );
     // Nothing arrives after it that drops a third: the second leave is a no-op, not a second
     // removal aimed at whoever now holds that seat.
-    await new Promise((r) => setTimeout(r, 150));
+    await b.client.settle();
+    await room.client.settle();
     const last = [...room.client.received].reverse().find((m) => m.type === 'room_state');
     expect(last && last.type === 'room_state' && last.players.map((p) => p.seat)).toEqual([0, 2]);
     [room.client, b.client, c.client].forEach((x) => x.close());
@@ -294,7 +296,9 @@ describe('OP public rooms over the wire', () => {
     for (let i = 0; i < 5; i++) b.client.send({ type: 'reaction', reaction: 'gg' });
     b.client.send({ type: 'reaction', reaction: 'hurry' });
     b.client.send({ type: 'reaction', reaction: '<script>' });
-    await new Promise((r) => setTimeout(r, 200));
+    await b.client.settle();
+    await room.client.settle();
+    await other.client.settle();
     const feed = [...room.client.received].reverse().find((m) => m.type === 'room_state');
     const reactions = feed && feed.type === 'room_state' ? feed.party.activity.filter((e) => e.kind === 'reaction') : [];
     expect(reactions.length).toBe(1);
@@ -311,7 +315,7 @@ describe('OP public rooms over the wire', () => {
     expect(answer.rooms.some((r) => r.code === dying.code)).toBe(true);
     // The room goes away between the card being drawn and the card being tapped.
     dying.client.send({ type: 'leave_room' });
-    await new Promise((r) => setTimeout(r, 100));
+    await dying.client.settle();
     const late = await Client.open(PORT);
     late.send({ type: 'join_room', code: dying.code, name: 'Late' });
     const refusal = await late.next('error');

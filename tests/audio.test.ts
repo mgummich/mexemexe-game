@@ -1,5 +1,4 @@
 import { describe, expect, it, beforeAll, vi } from 'vitest';
-import type { Settings } from '../src/core/settings';
 import type { MusicContext } from '../src/audio/music';
 
 /** Minimal in-memory Storage stand-in — avoids pulling jsdom into the node test env (same pattern as persistence.test.ts). */
@@ -24,12 +23,11 @@ function memoryStorage(initial: Record<string, string> = {}): Storage {
 let settings: typeof import('../src/core/settings').settings;
 let tracksForContext: typeof import('../src/audio/music').tracksForContext;
 let nextTrackFor: typeof import('../src/audio/music').nextTrackFor;
-let setMusicContext: typeof import('../src/audio/music').setMusicContext;
 let playSfx: typeof import('../src/audio/sfx').playSfx;
 
 beforeAll(async () => {
   ({ settings } = await import('../src/core/settings'));
-  ({ tracksForContext, nextTrackFor, setMusicContext } = await import('../src/audio/music'));
+  ({ tracksForContext, nextTrackFor } = await import('../src/audio/music'));
   ({ playSfx } = await import('../src/audio/sfx'));
 });
 
@@ -54,9 +52,12 @@ describe('settings persistence (mute/volume/context toggle)', () => {
     settings.update({ musicEnabled: true });
   });
 
-  it('never throws for out-of-range volume values', () => {
-    expect(() => settings.update({ sfxVolume: -5 } as Partial<Settings>)).not.toThrow();
-    expect(() => settings.update({ musicVolume: 999 } as Partial<Settings>)).not.toThrow();
+  it('clamps an out-of-range volume instead of handing it to the sound engine', () => {
+    settings.update({ sfxVolume: -5, musicVolume: 999, musicEnabled: true });
+    expect(settings.sfxVolume()).toBe(0);
+    expect(settings.musicVolume()).toBe(1);
+    settings.update({ sfxVolume: Number.NaN });
+    expect(settings.get().sfxVolume).toBe(80); // not a number: back to the default
     settings.update({ sfxVolume: 80, musicVolume: 55 });
   });
 });
@@ -64,11 +65,13 @@ describe('settings persistence (mute/volume/context toggle)', () => {
 describe('music context selection', () => {
   it('menu and mexe draw only from their assigned tracks', () => {
     for (const ctx of ['menu', 'mexe'] as const) {
+      expect(tracksForContext(ctx)).toHaveLength(2);
       for (const src of tracksForContext(ctx)) expect(src).not.toMatch(/full-song/);
     }
   });
 
   it('game draws only from its assigned tracks', () => {
+    expect(tracksForContext('game')).toHaveLength(3);
     for (const src of tracksForContext('game')) expect(src).toMatch(/full-song/);
   });
 
@@ -80,17 +83,11 @@ describe('music context selection', () => {
     expect(nextTrackFor('menu')).toBe(picks[0]); // then wraps around
   });
 
-  it('falls back to the full catalog and never throws for an unrecognized context', () => {
+  it('falls back to the full catalog for an unrecognized context', () => {
     const bogus = 'nonexistent' as MusicContext;
-    expect(() => tracksForContext(bogus)).not.toThrow();
-    expect(tracksForContext(bogus).length).toBeGreaterThan(0);
-    expect(() => nextTrackFor(bogus)).not.toThrow();
-  });
-
-  it('setMusicContext is safe to call before music has started (no audio element yet)', () => {
-    expect(() => setMusicContext('game')).not.toThrow();
-    expect(() => setMusicContext('mexe')).not.toThrow();
-    expect(() => setMusicContext('menu')).not.toThrow();
+    const catalog = [...tracksForContext('menu'), ...tracksForContext('game')];
+    expect([...tracksForContext(bogus)].sort()).toEqual(catalog.sort());
+    expect(catalog).toContain(nextTrackFor(bogus));
   });
 });
 
@@ -140,6 +137,7 @@ describe('SFX playback safety', () => {
       throw new Error('boom');
     });
     expect(() => playSfx(scene, 'sfx-click')).not.toThrow();
+    expect(scene.sound.play).toHaveBeenCalled(); // it did reach the throwing engine
   });
 
   it('muted settings play nothing', () => {

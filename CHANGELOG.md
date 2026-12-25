@@ -8,6 +8,13 @@ and those remain readable in git history.
 
 ### Fixed
 
+- **A full server lost players from the matchmaking queue.** When several groups were ready and the
+  first could not get a room, only that group went back; the others searched forever. All of them
+  now keep their place.
+- **A move could land up to a second after the deadline.** The server only noticed an expired turn
+  on its next tick. Moves, the Mexe bonus and the time powers now resolve the expiry first.
+- **An out-of-range volume was only clamped after a reload.** Settings changes now go through the
+  same sanitizer as a stored save.
 - **A spent Time Attack clock became unlimited time.** A move accepted just after the deadline, or
   a timeout in a room allowing more than one miss, left the clock at 0, and the next turn read that
   as "no timer". It now starts already expired.

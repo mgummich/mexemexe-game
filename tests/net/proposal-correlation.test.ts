@@ -89,9 +89,16 @@ describe('proposal refusals are correlated to the proposal in flight', () => {
     expect(rejections).toHaveLength(1);
   });
 
-  it('drops a refusal that arrives after an authoritative frame replaced the board', () => {
-    const { socket, rejections, reqId } = submitted();
-    socket.deliver({ v: PROTOCOL_VERSION, type: 'state_sync', view });
+  it.each([
+    ['state_sync', { view }],
+    ['game_started', { view }],
+    ['game_over', { view, winnerId: null, stalemate: true, winningMove: null, stats: [] }],
+  ])('drops a refusal that arrives after %s replaced the board', (type, fields) => {
+    const { client, socket, rejections, reqId } = submitted();
+    let delivered = 0;
+    client.on(type as 'state_sync', () => delivered++);
+    socket.deliver({ v: PROTOCOL_VERSION, type, ...fields });
+    expect(delivered).toBe(1); // a frame the parser refused would prove nothing
     socket.deliver({ v: PROTOCOL_VERSION, type: 'proposal_rejected', reqId, reasons: ['reason.staleRevision'] });
     expect(rejections).toEqual([]);
   });

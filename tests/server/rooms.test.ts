@@ -1151,3 +1151,25 @@ describe('OH-27/OH-28 room codes and session tokens', () => {
     expect(tokens.size).toBe(200);
   });
 });
+
+describe('idle backstop', () => {
+  /** Two seats, both gone, with a grace far longer than the idle timeout — only idleness can reap. */
+  function abandoned() {
+    const clock = { t: 0 };
+    const mgr = testManager({ clock, code: 'ROOM', idleTimeoutMs: 1_000, disconnectGraceMs: 1_000_000 });
+    mgr.createRoom('Ana');
+    clock.t = 500;
+    mgr.joinRoom('ROOM', 'Bia');
+    mgr.disconnect('ROOM', 0);
+    mgr.disconnect('ROOM', 1);
+    return { clock, mgr };
+  }
+
+  it('counts from the last join, and the timeout itself is still inside it', () => {
+    const { clock, mgr } = abandoned();
+    clock.t = 1_500;
+    expect(mgr.sweep()).toEqual([]);
+    clock.t = 1_501;
+    expect(mgr.sweep()).toEqual(['ROOM']);
+  });
+});

@@ -1,4 +1,4 @@
-import { clearSave, loadSave, storeSave, type Cosmetics, type HelperMode, type Progress, type Save, type Settings } from './persistence';
+import { clearSave, loadSave, sanitizeSettings, storeSave, type Cosmetics, type HelperMode, type Progress, type Save, type Settings } from './persistence';
 
 export type { Settings };
 
@@ -15,7 +15,7 @@ export const settings = {
     return save.settings;
   },
   update(patch: Partial<Settings>): void {
-    save = { ...save, settings: { ...save.settings, ...patch } };
+    save = { ...save, settings: sanitizeSettings({ ...save.settings, ...patch }) };
     persist();
     listeners.forEach((fn) => fn());
   },

@@ -153,7 +153,7 @@ function sanitizeCosmetics(partial: unknown): Cosmetics {
 }
 
 /** Unknown/corrupt stored value falls back per field instead of surviving as garbage. */
-function sanitizeSettings(partial: unknown): Settings {
+export function sanitizeSettings(partial: unknown): Settings {
   const merged = { ...DEFAULT_SETTINGS, ...(asObject(partial) as Partial<Settings>) };
   return {
     muted: boolOr(merged.muted, DEFAULT_SETTINGS.muted),

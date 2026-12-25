@@ -83,4 +83,9 @@ describe('OD recent rooms', () => {
     expect(readRecentRooms(1_000)).toEqual([]);
     expect(() => rememberRoom('CAFE7', 'Marina', 1_000)).not.toThrow();
   });
+
+  it('orders by last visit whatever order storage held', () => {
+    localStorage.setItem(RECENT_KEY, JSON.stringify([{ code: 'OLD', host: 'A', at: 1_000 }, { code: 'NEW', host: 'B', at: 2_000 }]));
+    expect(readRecentRooms(2_000).map((r) => r.code)).toEqual(['NEW', 'OLD']);
+  });
 });

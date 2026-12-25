@@ -6,6 +6,9 @@ import { loadConfig } from '../../server/config';
 import { SOCK_OPEN, type Sock } from '../../server/connections';
 import { createLogger } from '../../server/log';
 import { freshCounters } from '../../server/metrics';
+import { buildScrubbedCrashReplay, countMovedTableCards, createMatchLedger } from '../../server/match-ledger';
+import { n } from '../helpers/cards';
+import { gameState } from '../helpers/scenarios';
 
 class FakeSocket implements Sock {
   readyState = SOCK_OPEN;
@@ -132,5 +135,24 @@ describe('server crash replay capture (privacy-scrubbed deterministic reproducti
     expect(a.ofType('error').some((e) => e.code === 'room_closed')).toBe(true);
     expect(b.ofType('error').some((e) => e.code === 'room_closed')).toBe(true);
     expect(app.rooms.getRoom(code)).toBeNull();
+  });
+
+  it('scrubs names from the snapshot form too, when no seed reproduces the opening state', () => {
+    const base = gameState();
+    const initial = gameState({ players: base.players.map((p, i) => ({ ...p, name: ['SecretAlice', 'SecretBruno'][i]! })) });
+    const replay = buildScrubbedCrashReplay(createMatchLedger(initial));
+    expect(replay.start.kind).toBe('snapshot');
+    expect(JSON.stringify(replay)).not.toMatch(/SecretAlice|SecretBruno/);
+    expect(replay.start.kind === 'snapshot' && replay.start.state.players.map((p) => p.name)).toEqual(['p0', 'p1']);
+  });
+
+  it('counts a table card as moved only when it changed melds', () => {
+    const run = [n('hearts', 3), n('hearts', 4), n('hearts', 5), n('hearts', 6)];
+    const table = [{ id: 't1', cards: run }];
+    expect(countMovedTableCards(table, [{ id: 't1', cards: [...run, n('hearts', 7)] }])).toBe(0);
+    expect(countMovedTableCards(table, [
+      { id: 't1', cards: run.slice(0, 3) },
+      { id: 't2', cards: [run[3]!, n('spades', 6), n('clubs', 6)] },
+    ])).toBe(1);
   });
 });
