@@ -6,13 +6,14 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PROTOCOL_VERSION } from '../../src/net/protocol';
-import { Client, startServer, stopServer, type Server } from './harness';
+import { freePort, Client, startServer, stopServer, type Server } from './harness';
 
-const PORT = 8813;
+let PORT = 0;
 
 describe('reactions over the wire (OS-20..OS-24, OS-33, OS-34)', () => {
   let server: Server;
   beforeAll(async () => {
+    PORT = await freePort();
     server = await startServer(PORT);
   });
   afterAll(() => stopServer(server));
@@ -38,8 +39,9 @@ describe('reactions over the wire (OS-20..OS-24, OS-33, OS-34)', () => {
     // The sender sees it too — one broadcast, not a "to everyone else" special case.
     await host.next('player_reaction');
 
-    // The other room heard nothing. Give it a beat so this is an observation, not a race.
-    await new Promise((r) => setTimeout(r, 200));
+    // The other room heard nothing.
+    await outsider.host.settle();
+    await outsider.guest.settle();
     expect(outsider.host.received.some((m) => m.type === 'player_reaction')).toBe(false);
     expect(outsider.guest.received.some((m) => m.type === 'player_reaction')).toBe(false);
 
@@ -68,7 +70,8 @@ describe('reactions over the wire (OS-20..OS-24, OS-33, OS-34)', () => {
     await guest.next('player_reaction');
     guest.clear();
     host.send({ type: 'reaction', reaction: 'wow' });
-    await new Promise((r) => setTimeout(r, 300));
+    await host.settle();
+    await guest.settle();
     expect(guest.received.some((m) => m.type === 'player_reaction')).toBe(false);
     host.close();
     guest.close();
@@ -100,7 +103,7 @@ describe('reactions over the wire (OS-20..OS-24, OS-33, OS-34)', () => {
     guest.clear();
     stale.send({ type: 'reaction', reaction: 'nice' });
     stale.send({ type: 'ready', ready: true });
-    await new Promise((r) => setTimeout(r, 300));
+    await guest.settle();
     expect(guest.received.some((m) => m.type === 'player_reaction')).toBe(false);
     expect(
       guest.received.some((m) => m.type === 'room_state' && m.players.some((p) => p.seat === 0 && p.ready)),

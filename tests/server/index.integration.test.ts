@@ -9,13 +9,14 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PROTOCOL_VERSION } from '../../src/net/protocol';
-import { allSeatsReady, Client, health, quiescedHealth, startServer, stopServer, type Server } from './harness';
+import { freePort, allSeatsReady, Client, health, quiescedHealth, startServer, stopServer, type Server } from './harness';
 
 describe('server/index.ts protocol and ownership (Phase 18)', () => {
-  const PORT = 8795;
+  let PORT = 0;
   let server: Server;
 
   beforeAll(async () => {
+    PORT = await freePort();
     server = await startServer(PORT, { MEXE_TEST_SEED: '2' });
   }, 30_000);
 
@@ -139,7 +140,7 @@ describe('server/index.ts protocol and ownership (Phase 18)', () => {
     // And nothing in the room reaches it afterwards.
     host.clear();
     other.send({ type: 'ready', ready: true });
-    await new Promise((r) => setTimeout(r, 300));
+    await other.settle();
     expect(host.received).toEqual([]);
     other.close();
   }, 20_000);
@@ -198,7 +199,7 @@ describe('server/index.ts protocol and ownership (Phase 18)', () => {
     c.send({ type: 'create_room', name: 'Hel' });
     await c.next('room_joined');
     c.send({ type: 'leave_room' });
-    await new Promise((r) => setTimeout(r, 200));
+    await c.settle();
     c.close();
     const after = await quiescedHealth(PORT);
     expect(after.rooms).toBe(before.rooms);
@@ -214,7 +215,7 @@ describe('server/index.ts protocol and ownership (Phase 18)', () => {
     const joined = await c.next('room_joined');
     const code = joined.type === 'room_joined' ? joined.code : '';
     c.close();
-    await new Promise((r) => setTimeout(r, 200));
+    await quiescedHealth(PORT);
     const logged = server.stderr.slice(stderrBefore).join('');
     expect(logged).not.toContain('SecretName');
     expect(logged).not.toContain(code);
@@ -224,10 +225,11 @@ describe('server/index.ts protocol and ownership (Phase 18)', () => {
 });
 
 describe('server/index.ts connection caps (Phase 18)', () => {
-  const PORT = 8796;
+  let PORT = 0;
   let server: Server;
 
   beforeAll(async () => {
+    PORT = await freePort();
     server = await startServer(PORT, { MEXE_MAX_CONNECTIONS: '2' });
   }, 30_000);
 
@@ -262,12 +264,13 @@ function metrics(port: number, token: string | null = METRICS_TOKEN): Promise<Re
 }
 
 describe('server observability is privacy-safe (/metrics, /health, logs)', () => {
-  const PORT = 8797;
+  let PORT = 0;
   let server: Server;
 
   beforeAll(async () => {
     // Production mode with debug logging on — the noisiest configuration that can ship, so the
     // canary assertions below cover every line a real deployment could emit.
+    PORT = await freePort();
     server = await startServer(PORT, { MEXE_ENV: 'production', LOG_LEVEL: 'debug', MEXE_METRICS_TOKEN: METRICS_TOKEN, MEXE_ALLOWED_ORIGINS: '*' });
   }, 30_000);
 
@@ -362,7 +365,7 @@ describe('server observability is privacy-safe (/metrics, /health, logs)', () =>
     other.send({ type: 'reconnect', token: CANARY_TOKEN_MARKER });
     c.close();
     other.close();
-    await new Promise((r) => setTimeout(r, 300));
+    await quiescedHealth(PORT);
 
     const logged = [...server.stdout, ...server.stderr].join('');
     expect(logged).not.toContain(CANARY_NAME);
@@ -390,11 +393,12 @@ describe('server observability is privacy-safe (/metrics, /health, logs)', () =>
 });
 
 describe('/metrics is closed by default in production', () => {
-  const PORT = 8798;
+  let PORT = 0;
   let server: Server;
 
   beforeAll(async () => {
     // Production, no MEXE_METRICS_TOKEN — the shape a careless deployment actually has.
+    PORT = await freePort();
     server = await startServer(PORT, { MEXE_ENV: 'production', MEXE_ALLOWED_ORIGINS: '*' });
   }, 30_000);
 
@@ -411,10 +415,11 @@ describe('/metrics is closed by default in production', () => {
 });
 
 describe('an operator ban list refuses the source at the door (TM-20)', () => {
-  const PORT = 8799;
+  let PORT = 0;
   let server: Server;
 
   beforeAll(async () => {
+    PORT = await freePort();
     server = await startServer(PORT, { MEXE_TEST_SEED: '2', MEXE_BANNED_IPS: '127.0.0.1,::1' });
   }, 30_000);
 

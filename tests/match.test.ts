@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Personality } from '../src/ai/ai';
 import { LocalMatch, type MatchEvent } from '../src/game-state/match';
 import { DraftEditor } from '../src/mexe-mode/draft';
 import { validateTable } from '../src/rules/rules';
@@ -150,6 +151,20 @@ describe('LocalMatch', () => {
     match.dispose();
     expect((await pending).kind).toBe('stale');
     expect(match.state().activePlayerIndex).toBe(1);
+  });
+
+  it('drops an AI decision made for a board that has since moved on', async () => {
+    const { match, types } = newMatch({ activePlayerIndex: 1 });
+    const pending = match.runAiTurn('bia', 'expert');
+    match.dispatch({ type: 'drawAndEndTurn', actorIndex: 1 }); // the clock ran out mid-thought
+    expect(await pending).toEqual({ kind: 'stale' });
+    expect(types()).toEqual(['turn:drawn', 'turn:start']);
+  });
+
+  it('an engine that throws after the match was disposed is stale, not a fallback draw', async () => {
+    const { match } = newMatch({ activePlayerIndex: 1 });
+    match.dispose();
+    expect(await match.runAiTurn('nobody' as Personality, 'smart')).toEqual({ kind: 'stale' });
   });
 
   it('a listener on a finished match never hears the next one', () => {

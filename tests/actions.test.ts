@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { applyGameAction } from '../src/game-state/actions';
 import { GameStore } from '../src/game-state/store';
@@ -86,14 +85,5 @@ describe('GameStore.dispatch', () => {
     expect(out).toEqual({ ok: false, reasons: ['reason.notYourTurn'] });
     expect(store.get()).toBe(before);
     expect(store.replay().actions).toEqual([]);
-  });
-
-  it('announces nothing: no global bus reaches state mutation (ARCH-004)', () => {
-    // The store is the shareable half — committed state plus the pure transition. It must be
-    // constructible in a context that has no bus at all, which is what lets an online client use
-    // it as a read-only projection and what would let a server hold many at once.
-    const source = readFileSync(new URL('../src/game-state/store.ts', import.meta.url), 'utf8');
-    expect(source).not.toContain('core/events');
-    expect(source).not.toContain('bus.emit');
   });
 });

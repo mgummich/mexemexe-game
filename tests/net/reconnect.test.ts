@@ -268,6 +268,9 @@ describe('OR-19/OR-22/OR-23 resume and orientation', () => {
   it('retryNow pulls the next attempt forward but still spends it, so repeated resumes stay bounded', () => {
     const client = droppedClient();
     const budget = client.reconnectAttemptsLeft();
+    client.retryNow();
+    expect(client.reconnectAttemptsLeft()).toBe(budget - 1);
+    opened[opened.length - 1]!.fail();
     for (let i = 0; i < budget + 5; i++) {
       client.retryNow();
       opened[opened.length - 1]!.fail();
@@ -392,5 +395,33 @@ describe('RC-14 the reconnect token belongs to the endpoint that issued it', () 
     attacker.accept();
     expect(attacker.url).toBe('ws://evil.example/ws');
     expect(sentTypes(attacker)).not.toContain('reconnect');
+  });
+});
+
+describe('session upkeep', () => {
+  const pings = (client: InstanceType<typeof NetClient>) => client.trace.filter((m) => m.dir === 'out' && m.type === 'ping').length;
+
+  it('pings on an open socket, and stops the moment it drops', () => {
+    const client = new NetClient();
+    client.connect();
+    opened[0]!.accept();
+    opened[0]!.deliver(JOINED);
+    vi.advanceTimersByTime(40_000);
+    expect(opened[0]!.sent.filter((m) => (JSON.parse(m) as { type: string }).type === 'ping')).toHaveLength(2);
+    opened[0]!.fail();
+    vi.advanceTimersByTime(60_000);
+    expect(pings(client)).toBe(2);
+  });
+
+  it.each(['expired', 'idle'])('a search that ended as %s leaves no token to reconnect with', (status) => {
+    const store = installGlobals();
+    const client = new NetClient();
+    client.connect();
+    opened[0]!.accept();
+    const state = { v: PROTOCOL_VERSION, type: 'queue_state', target: 'any' };
+    opened[0]!.deliver({ ...state, status: 'queued', token: 'Q1' });
+    expect(store.get(TOKEN_KEY)).toContain('Q1');
+    opened[0]!.deliver({ ...state, status });
+    expect(store.has(TOKEN_KEY)).toBe(false);
   });
 });

@@ -50,6 +50,10 @@ export type Logger = ReturnType<typeof createLogger>;
 
 const ROOM_CREATE_WINDOW_MS = 60_000;
 const MAX_CRASH_REPLAYS = 8;
+/** Everything a seat can send that spends or extends the running turn. */
+const TURN_ACTIONS: ReadonlySet<ClientMessage['type']> = new Set([
+  'submit_turn', 'draw_end_turn', 'mexe_started', 'use_panic', 'use_freeze',
+]);
 
 export interface ServerAppOptions {
   readonly config: Config;
@@ -224,13 +228,15 @@ export function createServerApp<S extends Sock>(opts: ServerAppOptions) {
   }
 
   function attemptMatches(): void {
-    for (const group of queue.takeGroups()) {
+    const groups = queue.takeGroups();
+    for (const [i, group] of groups.entries()) {
       const created = rooms.createMatchRoom(group.map((e) => ({ name: e.name, token: e.token })));
       if (!created.ok) {
-        queue.restore(group);
+        // Every group left the queue above, so the ones not reached yet go back with this one.
+        for (const refused of groups.slice(i)) queue.restore(refused);
         c.matchAllocFailuresTotal++;
         log.info('match_alloc_failed', { size: group.length });
-        for (const entry of group) {
+        for (const entry of groups.slice(i).flat()) {
           const sock = queueSockets.get(entry.token);
           if (sock) send(sock, queueState('queued', entry));
         }
@@ -257,7 +263,44 @@ export function createServerApp<S extends Sock>(opts: ServerAppOptions) {
     }
   }
 
+  /** Resolve every turn that is over, or only `only`'s: the interval and a late move share this path. */
+  function tickTurns(only?: string): void {
+    for (const { code, gameOver, crashed, error, closed, timedOut, breath } of rooms.advanceStalledTurns(only)) {
+      if (crashed) {
+        const crashReplay = rooms.takeCrashReplay(code);
+        rememberCrashReplay(crashReplay);
+        log.error('room_crashed', {
+          ...errorFields(error, config.mode),
+          replayActions: crashReplay?.actions.length ?? 0,
+        });
+        closeRoom(code, 'internal error, match ended');
+        continue;
+      }
+      if (!closed) broadcastStateSync(code);
+      if (breath !== undefined) continue;
+      if (timedOut !== undefined) {
+        for (const sock of sockets.get(code)?.values() ?? []) {
+          send(sock, { v: PROTOCOL_VERSION, type: 'turn_timeout', seat: timedOut });
+        }
+      }
+      if (closed) {
+        closeRoom(code, 'a player missed too many turns, match ended');
+        continue;
+      }
+      if (gameOver) {
+        broadcastGameOver(code);
+        recycleFinishedRoom(code);
+      }
+    }
+  }
+
   function handleMessage(ws: S, conn: ConnState, msg: ClientMessage): void {
+    // The deadline is the clock's, not the interval's: a turn that already ran out is resolved
+    // before anything that arrived after it is looked at.
+    if (conn.code !== null && TURN_ACTIONS.has(msg.type)) {
+      tickTurns(conn.code);
+      if (conn.code === null) return; // that expiry closed the room, and said so
+    }
     switch (msg.type) {
       case 'create_room': {
         if (conn.code !== null) {
@@ -719,35 +762,7 @@ export function createServerApp<S extends Sock>(opts: ServerAppOptions) {
       }
     },
 
-    tickTurns(): void {
-      for (const { code, gameOver, crashed, error, closed, timedOut, breath } of rooms.advanceStalledTurns()) {
-        if (crashed) {
-          const crashReplay = rooms.takeCrashReplay(code);
-          rememberCrashReplay(crashReplay);
-          log.error('room_crashed', {
-            ...errorFields(error, config.mode),
-            replayActions: crashReplay?.actions.length ?? 0,
-          });
-          closeRoom(code, 'internal error, match ended');
-          continue;
-        }
-        if (!closed) broadcastStateSync(code);
-        if (breath !== undefined) continue;
-        if (timedOut !== undefined) {
-          for (const sock of sockets.get(code)?.values() ?? []) {
-            send(sock, { v: PROTOCOL_VERSION, type: 'turn_timeout', seat: timedOut });
-          }
-        }
-        if (closed) {
-          closeRoom(code, 'a player missed too many turns, match ended');
-          continue;
-        }
-        if (gameOver) {
-          broadcastGameOver(code);
-          recycleFinishedRoom(code);
-        }
-      }
-    },
+    tickTurns,
 
     shutdownConnections(): void {
       const shutdownMsg: ServerMessage = {

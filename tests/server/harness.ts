@@ -5,6 +5,7 @@
  * ~1s versus a browser context per client.
  */
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import net from 'node:net';
 import path from 'node:path';
 import WebSocket from 'ws';
 import { PROTOCOL_VERSION, type ServerMessage } from '../../src/net/protocol';
@@ -17,6 +18,22 @@ export interface Server {
   /** Captured too, not just stderr: the privacy canaries below have to hold for *every* line the
    * process emits, and info/debug lines go to stdout. */
   stdout: string[];
+}
+
+/** A port nothing else holds, released again immediately — same trick the e2e harness uses. */
+export async function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const addr = probe.address();
+      if (addr === null || typeof addr === 'string') {
+        probe.close(() => reject(new Error('no port')));
+        return;
+      }
+      probe.close(() => resolve(addr.port));
+    });
+  });
 }
 
 export async function startServer(port: number, env: Record<string, string> = {}): Promise<Server> {
@@ -105,6 +122,19 @@ export class Client {
       if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}; got ${this.received.map((m) => m.type).join(',')}`);
       await new Promise((r) => setTimeout(r, 25));
     }
+  }
+
+  /**
+   * A fence, for asserting that something did *not* arrive. One socket's frames are handled in
+   * order, so once the pong is back everything sent here has been handled and everything pushed
+   * here before it has arrived — on a loaded machine as well as an idle one, which a fixed sleep
+   * cannot promise. To observe another socket's action, fence the sender first, then the observer.
+   */
+  async settle(): Promise<void> {
+    const before = this.received.filter((m) => m.type === 'pong').length;
+    this.send({ type: 'ping' });
+    await this.until((msgs) => msgs.filter((m) => m.type === 'pong').length > before, 'the fence pong');
+    this.received.splice(this.received.map((m) => m.type).lastIndexOf('pong'), 1);
   }
 
   /** Waits for this socket to be closed by the server, and returns the close code. */

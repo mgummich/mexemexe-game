@@ -179,6 +179,8 @@ describe('OnlineSession', () => {
     const s = session({ missedTurns: [0, 2] });
     const limit = DEFAULT_ROOM_SETTINGS.missedTurnLimit;
     expect(s.timeout(1)).toEqual({ seat: 1, endsMatch: false, warning: { missed: 2, left: limit - 2 } });
+    // Never a negative allowance, however late the frame that carried the count.
+    expect(session({ missedTurns: [0, limit + 1] }).timeout(1).warning).toEqual({ missed: limit + 1, left: 0 });
   });
 
   it('adopts the final frame on game over', () => {

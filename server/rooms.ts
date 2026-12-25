@@ -547,6 +547,7 @@ export class RoomManager {
     if (!room || !room.state || room.state.activePlayerIndex !== this.playerIndex(room, seat)) {
       return { ok: false, msLeft: null };
     }
+    if (expired(room.clock, this.now())) return { ok: false, msLeft: 0 };
     const { clock, granted } = grantBonus(room.clock, room.settings.mexeBonusMs);
     room.clock = clock;
     // The seat is charged for the whole turn, so the extension has to land on its own clock too.
@@ -565,7 +566,7 @@ export class RoomManager {
     const index = room ? this.playerIndex(room, seat) : -1;
     if (!room || !room.state || room.state.activePlayerIndex !== index) return { ok: false, msLeft: null };
     const state = room.panic[index];
-    if (!state) return { ok: false, msLeft: this.msLeft(room) };
+    if (!state || expired(room.clock, this.now())) return { ok: false, msLeft: this.msLeft(room) };
     const assists = assistsOf(room.settings);
     const spend = kind === 'panic' ? usePanic : useFreeze;
     const result = spend(room.clock, state, assists);
@@ -649,6 +650,8 @@ export class RoomManager {
     if (state.phase !== 'playing') return { ok: false, reasons: ['reason.notYourTurn'] };
     if (state.activePlayerIndex !== this.playerIndex(room, seat)) return { ok: false, reasons: ['reason.notYourTurn'] };
     if (rev !== room.rev) return { ok: false, reasons: ['reason.staleRevision'] };
+    // Out of time is out of turn, even before the tick that says so.
+    if (expired(room.clock, this.now())) return { ok: false, reasons: ['reason.notYourTurn'] };
     return { ok: true, room, state };
   }
 
@@ -758,10 +761,11 @@ export class RoomManager {
    * job. A seat that loses `settings.missedTurnLimit` turns in a row ends the match, so a player
    * who has walked away cannot keep the others on a board that only ever advances by draw.
    */
-  advanceStalledTurns(): StalledTurnResult[] {
+  advanceStalledTurns(only?: string): StalledTurnResult[] {
     const t = this.now();
     const advanced: StalledTurnResult[] = [];
     for (const [code, room] of this.rooms) {
+      if (only !== undefined && code !== only) continue;
       const state = room.state;
       if (!state || state.phase !== 'playing') continue;
       // Same rule as `noteCardCounts`: a missing mapping skips this room rather than timing out

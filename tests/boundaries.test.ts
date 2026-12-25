@@ -111,6 +111,14 @@ describe('architecture boundaries', () => {
     }
   });
 
+  it('no global bus reaches state mutation (ARCH-004)', () => {
+    // Resolved imports, not a text search: a store that can be built without a bus is what lets an
+    // online client hold one as a read-only projection.
+    for (const file of tsFiles(path.join(ROOT, 'src/game-state'))) {
+      for (const spec of imports(file)) expect(`${rel(file)} imports ${spec}`).not.toMatch(/core\/events$/);
+    }
+  });
+
   it('product code does not depend on the verification surface for its behaviour', () => {
     // ARCH-011: `debugApi` is a mirror, not a dependency. The modules below legitimately *write*
     // to it (that is what observation is), but no product module may import the debug adapters —

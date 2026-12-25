@@ -287,12 +287,13 @@ describe('personalities', () => {
 describe('AI + jokers', () => {
   const personalities = ['cida', 'juninho', 'bia', 'ze'] as const;
 
-  it('every personality returns a decision on a joker-containing hand without throwing', () => {
+  it('every personality makes a legal decision on a joker-containing hand', () => {
     const hand = [n('hearts', 4), n('hearts', 5), j(0, 1), n('spades', 2), n('clubs', 10)];
     const state = base(hand);
-    for (const p of personalities) {
-      expect(() => createAi(p).decide(observeForAi(state))).not.toThrow();
-    }
+    const decisions = personalities.map((p) => createAi(p).decide(observeForAi(state)));
+    const plays = decisions.filter((d) => d.kind === 'confirm');
+    expect(plays.length).toBeGreaterThan(0); // or the legality check below checks nothing
+    for (const d of plays) expect(canConfirmTurn(state, d.draft)).toEqual({ ok: true });
   });
 
   it('uses a joker to complete a group when that is the only play', () => {
@@ -1118,6 +1119,8 @@ describe('base evaluation', () => {
     expect(stranded([n('spades', 1), n('spades', 13)])).toBe(0); // A high, under the king
     expect(stranded([n('spades', 1), n('spades', 3)])).toBe(0); // A low, A-2-3 one gap away
     expect(stranded([n('spades', 13), n('spades', 2)])).toBe(2); // K-A-2 is not a run
+    expect(stranded([n('hearts', 4), n('hearts', 6)])).toBe(0); // one card completes the run
+    expect(stranded([n('hearts', 4), n('hearts', 7)])).toBe(2); // two missing: no partner
     expect(stranded([j(1, 1), n('spades', 7)])).toBe(0); // a joker partners anything, itself included
     expect(stranded([n('clubs', 7), n('clubs', 7, 1)])).toBe(2); // the second deck's twin is not a set
   });

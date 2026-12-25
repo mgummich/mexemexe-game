@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { t } from '../src/localization/i18n';
+import { errorMessage } from '../src/net/errors';
 import { LobbyMachine } from '../src/net/lobby';
 import {
   DEFAULT_ROOM_SETTINGS, DEFAULT_ROOM_VISIBILITY, EMPTY_PARTY, PROTOCOL_VERSION,
@@ -56,6 +58,11 @@ describe('LobbyMachine — entry', () => {
     const lobby = new LobbyMachine();
     lobby.start({ resume: null, offline: true, socketOpen: false, linkedCode: null });
     expect(lobby.connectivityRestored()).toEqual([{ type: 'connect' }]);
+    // A retry already left it, so the network coming back must not connect a second time.
+    const retried = new LobbyMachine();
+    retried.start({ resume: null, offline: true, socketOpen: false, linkedCode: null });
+    retried.retry();
+    expect(retried.connectivityRestored()).toEqual([]);
     expect(lobby.phase).toBe('idle');
     // A real server refusal is not undone by the network coming back.
     lobby.serverError({ code: 'room_closed' });
@@ -83,7 +90,7 @@ describe('LobbyMachine — entry', () => {
     const lobby = fresh();
     lobby.status('error', 'unreachable');
     expect(lobby.phase).toBe('error');
-    expect(lobby.errorMsg).not.toBeNull();
+    expect(lobby.errorMsg).toBe(t('online.err.unreachable'));
   });
 });
 
@@ -131,7 +138,7 @@ describe('LobbyMachine — room', () => {
     const lobby = fresh();
     lobby.roomJoined(joined());
     lobby.serverError({ code: 'not_ready' });
-    expect(lobby.lobbyNotice).not.toBeNull();
+    expect(lobby.lobbyNotice).toBe(errorMessage('not_ready'));
     lobby.readySent();
     expect(lobby.lobbyNotice).toBeNull();
     expect(lobby.rematch).toBe(false);
@@ -172,7 +179,7 @@ describe('LobbyMachine — matchmaking', () => {
     lobby.queueState({ v: PROTOCOL_VERSION, type: 'queue_state', status: 'queued', target: 'any' });
     lobby.queueState({ v: PROTOCOL_VERSION, type: 'queue_state', status: 'expired', target: 'any' });
     expect(lobby.phase).toBe('idle');
-    expect(lobby.queueNotice).not.toBeNull();
+    expect(lobby.queueNotice).toBe(t('online.queueExpired'));
   });
 
   it('backing out of a search cancels it', () => {
@@ -189,12 +196,12 @@ describe('LobbyMachine — refusals', () => {
     lobby.roomJoined(joined());
     const effects = lobby.serverError({ code: 'not_host' });
     expect(lobby.phase).toBe('lobby');
-    expect(lobby.lobbyNotice).not.toBeNull();
+    expect(lobby.lobbyNotice).toBe(errorMessage('not_host'));
     expect(effects).toEqual([{ type: 'expireLobbyNotice', text: lobby.lobbyNotice }]);
     // The retirement is tied to the line it was started for, so a newer one is not cut short.
     lobby.serverError({ code: 'rate_limited' });
     expect(lobby.expireLobbyNotice('stale line')).toBe(false);
-    expect(lobby.lobbyNotice).not.toBeNull();
+    expect(lobby.lobbyNotice).toBe(errorMessage('rate_limited'));
   });
 
   it('retires a dead shortcut and says so on the entry screen', () => {
@@ -202,7 +209,7 @@ describe('LobbyMachine — refusals', () => {
     lobby.joinStarted('GONE1');
     expect(lobby.serverError({ code: 'room_not_found' })).toEqual([{ type: 'forgetRoom', code: 'GONE1' }]);
     expect(lobby.phase).toBe('idle');
-    expect(lobby.queueNotice).not.toBeNull();
+    expect(lobby.queueNotice).toBe(errorMessage('room_not_found'));
   });
 
   it('degrades discovery in place rather than throwing the player off the browser', () => {
@@ -227,7 +234,7 @@ describe('LobbyMachine — refusals', () => {
     lobby.serverError({ code: 'room_full' });
     expect(lobby.phase).toBe('browse');
     expect(lobby.listings.map((r) => r.code)).toEqual(['BBBBB']);
-    expect(lobby.browseNotice).not.toBeNull();
+    expect(lobby.browseNotice).toBe(errorMessage('room_full'));
   });
 
   it('a refusal about the seat itself costs the screen', () => {
@@ -235,7 +242,7 @@ describe('LobbyMachine — refusals', () => {
     lobby.roomJoined(joined());
     lobby.serverError({ code: 'invalid_token' });
     expect(lobby.phase).toBe('error');
-    expect(lobby.errorMsg).not.toBeNull();
+    expect(lobby.errorMsg).toBe(errorMessage('invalid_token'));
   });
 
   it('a second room in the same session starts with open terms, not the first room\'s frozen ones', () => {
@@ -245,7 +252,7 @@ describe('LobbyMachine — refusals', () => {
     lobby.roomState(roomState({ locked: true })); // room A's match started
     expect(lobby.settingsLocked).toBe(true);
     lobby.serverError({ code: 'not_ready' }); // a room-A line, answered on room A's lobby
-    expect(lobby.lobbyNotice).not.toBeNull();
+    expect(lobby.lobbyNotice).toBe(errorMessage('not_ready'));
     lobby.reaction({ seat: 1, reaction: 'nice' });
     lobby.serverError({ code: 'room_closed' });
     expect(lobby.phase).toBe('error');

@@ -288,6 +288,20 @@ describe('reconnect grace and anti-stall', () => {
     expect(mgr.getRoomInfo('ROOM')).toBeNull();
   });
 
+  it('counts consecutive misses only: taking a turn forgives the earlier one', () => {
+    const clock = { t: 1000 };
+    const mgr = startedRoom(clock, normalizeRoomSettings({ ...TIMER_PRESETS.fast, timerMode: 'custom', missedTurnLimit: 2, startClockMs: 0, incrementMs: 0 }));
+    const miss = () => { clock.t += 45_000; return mgr.advanceStalledTurns(); };
+    const draw = (seat: number) => expect(mgr.drawEndTurn('ROOM', seat, mgr.getRoom('ROOM')!.rev).ok).toBe(true);
+    miss(); // seat 0: one of two
+    draw(1);
+    draw(0); // seat 0 is back
+    expect(mgr.getView('ROOM', 0)!.missedTurns).toEqual([0, 0]);
+    draw(1);
+    // A first miss again, not the one that closes the room.
+    expect(miss()).toEqual([{ code: 'ROOM', gameOver: false, timedOut: 0 }]);
+  });
+
   it('ONLINE-14: the public view carries each seat\'s missed-turn count, for every viewer', () => {
     const clock = { t: 1000 };
     const mgr = startedRoom(clock, normalizeRoomSettings({ ...TIMER_PRESETS.fast, timerMode: 'custom', missedTurnLimit: 2, startClockMs: 0, incrementMs: 0 }));
@@ -403,19 +417,26 @@ describe('Time Attack personal clocks', () => {
     expect(mgr.advanceStalledTurns()).toEqual([{ code: 'ROOM', gameOver: false, closed: true, timedOut: 0 }]);
   });
 
-  it('a move that lands after the clock ran out does not make the next turn untimed', () => {
+  it('nothing sent after the clock ran out counts, even before the server has ticked', () => {
     const clock = { t: 1000 };
     const mgr = startedRoom(clock, TA);
-    // Past the deadline but before the server's own tick: accepted, and it spends the clock to 0.
-    clock.t += TA.startClockMs + 400;
-    expect(mgr.drawEndTurn('ROOM', 0, mgr.getView('ROOM', 0)!.rev).ok).toBe(true);
-    expect(mgr.getView('ROOM', 0)!.clocksMs[0]).toBe(0);
-    expect(mgr.drawEndTurn('ROOM', 1, mgr.getView('ROOM', 0)!.rev).ok).toBe(true);
-    // Out of time, not out of a timer: the seat gets its breath and then loses.
-    expect(mgr.getView('ROOM', 0)!.turnMsLeft).toBe(0);
+    const rev = mgr.getView('ROOM', 0)!.rev;
+    clock.t += TA.startClockMs;
+    expect(mgr.drawEndTurn('ROOM', 0, rev)).toEqual({ ok: false, reasons: ['reason.notYourTurn'] });
+    expect(mgr.submitTurn('ROOM', 0, rev, [])).toEqual({ ok: false, reasons: ['reason.notYourTurn'] });
+    expect(mgr.usePanicButton('ROOM', 0)).toEqual({ ok: false, msLeft: 0 });
+    expect(mgr.getView('ROOM', 0)!).toMatchObject({ rev, activeSeat: 0, panicLeft: [TA.panicUses, TA.panicUses] });
+    // The seat still gets the breath it is owed, and can move inside it.
     expect(mgr.advanceStalledTurns()).toEqual([{ code: 'ROOM', gameOver: false, breath: 0 }]);
-    clock.t += TA.lastBreathMs;
-    expect(mgr.advanceStalledTurns()).toEqual([{ code: 'ROOM', gameOver: false, closed: true, timedOut: 0 }]);
+    expect(mgr.drawEndTurn('ROOM', 0, rev).ok).toBe(true);
+  });
+
+  it('the Mexe bonus cannot revive a turn that already ran out', () => {
+    const clock = { t: 1000 };
+    const mgr = startedRoom(clock, TIMER_PRESETS.fast);
+    clock.t += 45_000;
+    expect(mgr.claimMexeBonus('ROOM', 0)).toEqual({ ok: false, msLeft: 0 });
+    expect(mgr.advanceStalledTurns()).toEqual([{ code: 'ROOM', gameOver: false, timedOut: 0 }]);
   });
 
   it('a spent clock keeps expiring in a room that allows more than one miss', () => {
@@ -492,6 +513,15 @@ describe('Speed assistance, server-side', () => {
     clock.t += 1_000;
     expect(mgr.drawEndTurn('ROOM', 0, mgr.getView('ROOM', 0)!.rev).ok).toBe(true);
     expect(mgr.getView('ROOM', 0)!.clocksMs[0]).toBe(TA.lastBreathMs - 1_000 + TA.incrementMs);
+  });
+
+  it('grants no breath to a seat whose player is disconnected, even inside the reconnect grace', () => {
+    const clock = { t: 1000 };
+    const mgr = startedRoom(clock, TA);
+    clock.t += TA.startClockMs - 1_000;
+    mgr.disconnect('ROOM', 0);
+    clock.t += 1_000;
+    expect(mgr.advanceStalledTurns()).toEqual([{ code: 'ROOM', gameOver: false, closed: true, timedOut: 0 }]);
   });
 
   it('a reconnect during the breath is told the extended clock, not the original one', () => {

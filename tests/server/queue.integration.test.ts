@@ -7,7 +7,7 @@
  * client, which is exactly why it has to be tested from outside.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Client, health, startServer, stopServer, type Server } from './harness';
+import { freePort, Client, health, startServer, stopServer, type Server } from './harness';
 import { PROTOCOL_VERSION, type QueueStateMsg } from '../../src/net/protocol';
 
 /** Every field a queue_state may carry. A new one has to be argued for here before it ships —
@@ -20,11 +20,12 @@ async function queued(c: Client, target: number | 'any' = 'any', name = 'Ana'): 
 }
 
 describe('OM queue over the wire', () => {
-  const PORT = 8830;
+  let PORT = 0;
   let server: Server;
 
   beforeAll(async () => {
     // Every client here shares one address, and searching spends the per-source room budget.
+    PORT = await freePort();
     server = await startServer(PORT, { MEXE_TEST_SEED: '7', MEXE_MAX_ROOM_CREATES_PER_IP: '200' });
   }, 30_000);
   afterAll(() => stopServer(server));
@@ -274,10 +275,10 @@ describe('OM queue over the wire', () => {
     // Under the per-connection flood guard (30/s) but over the queue budget (10/10s).
     for (let i = 0; i < 14; i++) {
       c.send({ type: i % 2 === 0 ? 'join_queue' : 'cancel_queue', target: 'any', name: 'Ana' });
-      await new Promise((r) => setTimeout(r, 40));
     }
+    await c.settle();
     const refused = c.received.filter((m) => m.type === 'error' && m.code === 'rate_limited');
-    expect(refused.length).toBeGreaterThan(0);
+    expect(refused).toHaveLength(4);
     c.send({ type: 'cancel_queue' });
     c.close();
   });
@@ -327,7 +328,7 @@ describe('OM queue over the wire', () => {
     // and the host is never dragged out of the room it is sitting in.
     const other = await Client.open(PORT);
     await queued(other, 2, 'Bob');
-    await new Promise((r) => setTimeout(r, 300));
+    await host.settle();
     expect(host.received.some((m) => m.type === 'game_started')).toBe(false);
 
     // And the room is still a real room whose host seat is genuinely occupied.

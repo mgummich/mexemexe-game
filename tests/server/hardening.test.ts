@@ -11,7 +11,7 @@
 import type { Socket } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
-import { Client, health, quiescedHealth, startServer, stopServer, type Server } from './harness';
+import { freePort, Client, health, quiescedHealth, startServer, stopServer, type Server } from './harness';
 
 /** Create a room and return its code plus the session token, from a fresh socket. */
 async function createRoom(port: number, name: string): Promise<{ client: Client; code: string; token: string }> {
@@ -42,10 +42,11 @@ async function startedMatch(port: number, tag: string): Promise<{ host: Client; 
 describe('OH room-creation spam is bounded per source', () => {
   // Its own process: the budget is per source address, and every client in this file shares one,
   // so a suite that exhausts it would change the meaning of every test that ran after it.
-  const PORT = 8802;
+  let PORT = 0;
   let server: Server;
 
   beforeAll(async () => {
+    PORT = await freePort();
     server = await startServer(PORT, { MEXE_TEST_SEED: '4' });
   }, 30_000);
 
@@ -68,7 +69,7 @@ describe('OH room-creation spam is bounded per source', () => {
       }
       c.close();
     }
-    expect(refusedAt).toBeGreaterThan(0);
+    expect(refusedAt).toBe(20);
     // The ceiling is an abuse control, not a per-player cap: a real group never gets near it.
     expect(refusedAt).toBeGreaterThanOrEqual(20);
     expect((await health(PORT)).ok).toBe(true);
@@ -79,7 +80,7 @@ describe('OH room-creation budget behind a trusted proxy', () => {
   // Every socket arrives from one address (the proxy, or here the loopback peer), so without a
   // forwarded client address the per-source budget collapses into a second global cap and the
   // first busy household locks the room out for everyone else.
-  const PORT = 8805;
+  let PORT = 0;
   let server: Server;
 
   /** A client that presents `forwardedFor` as the proxy would have appended it. */
@@ -106,6 +107,7 @@ describe('OH room-creation budget behind a trusted proxy', () => {
   }
 
   beforeAll(async () => {
+    PORT = await freePort();
     server = await startServer(PORT, {
       MEXE_TEST_SEED: '7',
       MEXE_TRUSTED_PROXY_HOPS: '1',
@@ -133,10 +135,11 @@ describe('OH room-creation budget behind a trusted proxy', () => {
 });
 
 describe('OH refused sockets stay harmless', () => {
-  const PORT = 8806;
+  let PORT = 0;
   let server: Server;
 
   beforeAll(async () => {
+    PORT = await freePort();
     server = await startServer(PORT, { MEXE_MAX_CONNECTIONS_PER_IP: '1' });
   }, 30_000);
 
@@ -160,7 +163,7 @@ describe('OH refused sockets stay harmless', () => {
 });
 
 describe('OH Origin policy', () => {
-  const PORT = 8803;
+  let PORT = 0;
   let server: Server;
 
   function open(origin: string | undefined): Promise<WebSocket> {
@@ -172,6 +175,7 @@ describe('OH Origin policy', () => {
   }
 
   beforeAll(async () => {
+    PORT = await freePort();
     server = await startServer(PORT, {
       MEXE_TEST_SEED: '5',
       MEXE_ALLOWED_ORIGINS: 'https://mexe.example, http://localhost:5173',
@@ -197,12 +201,13 @@ describe('OH Origin policy', () => {
 });
 
 describe('OH isolation, bounds and lifecycle', () => {
-  const PORT = 8804;
+  let PORT = 0;
   let server: Server;
 
   beforeAll(async () => {
     // Room creation is per-source-budgeted and every client here shares one address, so this
     // process gets headroom for the concurrent-room load test below.
+    PORT = await freePort();
     server = await startServer(PORT, { MEXE_TEST_SEED: '6', MEXE_MAX_CONNECTIONS_PER_IP: '400', MEXE_MAX_ROOM_CREATES_PER_IP: '200' });
   }, 30_000);
 
@@ -212,10 +217,9 @@ describe('OH isolation, bounds and lifecycle', () => {
     const { client } = await createRoom(PORT, 'Rita');
     client.clear();
     for (let i = 0; i < 12; i++) client.send({ type: 'resync' });
-    await new Promise((r) => setTimeout(r, 400));
+    await client.settle();
     const snapshots = client.received.filter((m) => m.type === 'room_state').length;
-    expect(snapshots).toBeGreaterThan(0);
-    expect(snapshots).toBeLessThanOrEqual(5);
+    expect(snapshots).toBe(5);
     // Throttling a snapshot loop must not disconnect the player or break the next real action.
     client.clear();
     client.send({ type: 'ready', ready: true });
@@ -293,7 +297,9 @@ describe('OH isolation, bounds and lifecycle', () => {
     a.guest.send({ type: 'draw_end_turn', rev: 'not-a-number' });
     a.guest.send({ type: 'join_room', code: b.code, name: 'intruder' });
     a.guest.send({ type: 'ready', ready: true });
-    await new Promise((r) => setTimeout(r, 300));
+    await a.guest.settle();
+    await b.host.settle();
+    await b.guest.settle();
 
     // Nothing room A did reached room B — not a state frame, not an error, not a room update.
     expect(b.host.received).toEqual([]);
@@ -324,7 +330,7 @@ describe('OH isolation, bounds and lifecycle', () => {
     const err = await late.next('error');
     expect(err.code).toBe('room_not_found');
     // The survivor's detached socket receives nothing further about the dead room.
-    await new Promise((r) => setTimeout(r, 200));
+    await host.settle();
     expect(host.received).toEqual([]);
 
     host.close();
@@ -354,7 +360,7 @@ describe('OH isolation, bounds and lifecycle', () => {
       m.host.clear();
       m.host.send({ type: 'draw_end_turn', rev });
     }
-    for (const m of matches) expect((await m.host.next('state_sync')).view.rev).toBeGreaterThan(0);
+    for (const m of matches) expect((await m.host.next('state_sync')).view.rev).toBe(2);
 
     for (const m of matches) {
       m.host.send({ type: 'leave_room' });

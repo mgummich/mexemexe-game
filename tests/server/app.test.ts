@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PROTOCOL_VERSION, type ServerMessage } from '../../src/net/protocol';
 import { createServerApp } from '../../server/app';
 import { loadConfig, type Config } from '../../server/config';
 import { SOCK_OPEN, type Sock } from '../../server/connections';
 import { createLogger } from '../../server/log';
 import { freshCounters } from '../../server/metrics';
+import { seedWithTriple } from '../helpers/scenarios';
 
 class FakeSocket implements Sock {
   readyState = SOCK_OPEN;
@@ -121,10 +122,10 @@ describe('server/app — constructible dispatcher & orchestration (ARCH-013)', (
     h.app.handleRawMessage(ws, '{not json');
     expect(ws.last()?.type).toBe('error');
 
-    // Flood beyond 40 messages in one window closes with 1008
-    for (let i = 0; i < 45; i++) {
-      h.send(ws, { v: PROTOCOL_VERSION, type: 'ping' });
-    }
+    // 30 messages a window are served (two are spent above); the next one closes the socket.
+    for (let i = 0; i < 28; i++) h.send(ws, { type: 'ping' });
+    expect(ws.closeCode).toBeUndefined();
+    h.send(ws, { type: 'ping' });
     expect(ws.closeCode).toBe(1008);
   });
 
@@ -196,12 +197,14 @@ describe('server/app — constructible dispatcher & orchestration (ARCH-013)', (
     expect(q1New.ofType('game_started').length).toBe(1);
     expect(q2.ofType('game_started').length).toBe(1);
 
-    // Casual turn budget is 90s; first tick enters Last Breath (or expires), second tick fires turn_timeout
-    h.advance(95_000);
+    // Casual gives 90s and no Last Breath. Seat 1 is the one that runs out, and both are told so.
+    h.send(q1New, { type: 'draw_end_turn', rev: 1 });
+    h.advance(89_999);
     h.app.tickTurns();
-    h.advance(15_000);
+    for (const ws of [q1New, q2]) expect(ws.ofType('turn_timeout')).toEqual([]);
+    h.advance(1);
     h.app.tickTurns();
-    expect(q1New.ofType('turn_timeout').length + q2.ofType('turn_timeout').length).toBeGreaterThan(0);
+    for (const ws of [q1New, q2]) expect(ws.ofType('turn_timeout').map((m) => m.seat)).toEqual([1]);
 
     // Queue expiry + sweep + heartbeat + metrics + shutdown
     const q3 = h.connect('10.0.0.3').ws;
@@ -273,5 +276,162 @@ describe('server/app — constructible dispatcher & orchestration (ARCH-013)', (
     h.send(host, { type: 'leave_room' });
     h.app.sweep();
     for (const ws of waiting) expect(ws.ofType('game_started').length).toBe(1);
+  });
+
+  it('keeps every group a full server refused, not only the first', () => {
+    const h = makeHarness({ maxRooms: 1 });
+    const host = h.connect('10.0.0.9').ws;
+    h.send(host, { type: 'create_room', name: 'H' });
+    const waiting = [1, 2, 3, 4].map((i) => h.connect(`10.0.0.${i}`).ws);
+    for (const ws of waiting) {
+      h.advance(1); // distinct join times: who waited longest is what decides
+      h.send(ws, { type: 'join_queue', name: 'P', target: 2 });
+    }
+    expect(h.app.healthSnapshot().queued).toBe(4);
+
+    // One room frees up: the two who waited longest play, the other two are still searching...
+    h.send(host, { type: 'leave_room' });
+    h.app.sweep();
+    expect(waiting.map((ws) => ws.ofType('game_started').length)).toEqual([1, 1, 0, 0]);
+    // ...and are told when their search ends.
+    h.advance(120_000);
+    h.app.sweep();
+    expect(waiting.slice(2).map((ws) => ws.ofType('queue_state').at(-1)?.status)).toEqual(['expired', 'expired']);
+  });
+
+  it('joining a friend’s room ends the search, so a later match cannot pull the player out', () => {
+    const h = makeHarness();
+    const [host, player, stranger] = [1, 2, 3].map((i) => h.connect(`10.0.0.${i}`).ws) as [FakeSocket, FakeSocket, FakeSocket];
+    h.send(host, { type: 'create_room', name: 'H' });
+    const { code } = host.ofType('room_joined')[0]!;
+    h.send(player, { type: 'join_queue', name: 'P', target: 2 });
+    h.send(player, { type: 'join_room', code, name: 'P' });
+    h.send(stranger, { type: 'join_queue', name: 'S', target: 2 });
+
+    expect(player.ofType('room_joined').map((m) => m.code)).toEqual([code]);
+    expect(player.ofType('game_started')).toEqual([]);
+    expect(stranger.ofType('queue_state').at(-1)?.status).toBe('queued');
+  });
+
+  it('a player matched while their socket is down is seated as absent, so the grace can run', () => {
+    const h = makeHarness();
+    const [gone, here] = [1, 2].map((i) => h.connect(`10.0.0.${i}`).ws) as [FakeSocket, FakeSocket];
+    h.send(gone, { type: 'join_queue', name: 'P', target: 2 });
+    h.app.handleDisconnect(gone);
+    h.send(here, { type: 'join_queue', name: 'P', target: 2 });
+    const { code } = here.ofType('room_joined')[0]!;
+    expect(h.app.rooms.getPlayers(code)!.map((p) => p.connected)).toEqual([false, true]);
+  });
+
+  it('game_over tells both players which move won', () => {
+    const { seed, triple } = seedWithTriple();
+    const h = makeHarness({ testSeed: seed });
+    const socks = [1, 2].map((i) => h.connect(`10.0.0.${i}`).ws);
+    for (const ws of socks) h.send(ws, { type: 'join_queue', name: 'P', target: 2 });
+    const { code } = socks[0]!.ofType('room_joined')[0]!;
+    // Leave seat 0 holding exactly one playable meld; the rest of its hand goes back to the pile.
+    const state = h.app.rooms.getRoom(code)!.state!;
+    const cardIds = triple.map((c) => c.id);
+    const [first, ...others] = state.players;
+    h.app.rooms.setStateForTest(code, {
+      ...state,
+      players: [{ ...first!, hand: triple }, ...others],
+      drawPile: [...state.drawPile, ...first!.hand.filter((c) => !cardIds.includes(c.id))],
+    });
+
+    h.send(socks[0]!, { type: 'submit_turn', rev: 1, melds: [{ id: 'm1', cardIds }] });
+
+    for (const ws of socks) {
+      expect(ws.ofType('game_over')).toHaveLength(1);
+      expect(ws.ofType('game_over')[0]).toMatchObject({ stalemate: false, winningMove: { seat: 0, cardsPlayed: 3 } });
+    }
+  });
+
+  it('the sweep forgets a source once its room-creation window is over', () => {
+    const h = makeHarness();
+    h.send(h.connect('10.0.0.77').ws, { type: 'create_room', name: 'H' });
+    // The budget map is private and an expired entry behaves like none, so a leak shows only here.
+    const forget = vi.spyOn(Map.prototype, 'delete');
+    try {
+      h.advance(60_000);
+      h.app.sweep();
+      expect(forget).not.toHaveBeenCalledWith('10.0.0.77');
+      h.advance(1);
+      h.app.sweep();
+      expect(forget).toHaveBeenCalledWith('10.0.0.77');
+    } finally {
+      forget.mockRestore();
+    }
+  });
+
+  it('reports each capacity ratio against its own limit', () => {
+    const h = makeHarness({ maxConnections: 4, maxRooms: 2 });
+    h.send(h.connect().ws, { type: 'create_room', name: 'H' });
+    const metrics = h.app.renderAppMetrics({ heapUsed: 1, rss: 1 });
+    expect(metrics).toContain('\nmexemexe_connections_capacity_ratio 0.2500\n');
+    expect(metrics).toContain('\nmexemexe_rooms_capacity_ratio 0.5000\n');
+  });
+
+  /** docs/specs/speed-modes-timing.md: a move counts iff it is processed within the budget. */
+  describe('a move against the deadline, before the interval has ticked', () => {
+    function match(settings: Record<string, unknown>) {
+      const h = makeHarness();
+      const [a, b] = [1, 2].map((i) => h.connect(`10.0.0.${i}`).ws) as [FakeSocket, FakeSocket];
+      h.send(a, { type: 'create_room', name: 'A' });
+      h.send(b, { type: 'join_room', code: a.ofType('room_joined')[0]!.code, name: 'B' });
+      h.send(a, { type: 'set_room_settings', settings });
+      for (const ws of [a, b]) h.send(ws, { type: 'ready', ready: true });
+      h.send(a, { type: 'start_game' });
+      expect(a.ofType('game_started')).toHaveLength(1);
+      return { h, a, b };
+    }
+
+    it('counts on the last millisecond', () => {
+      const { h, a } = match({ timerMode: 'fast' });
+      h.advance(44_999);
+      h.send(a, { type: 'draw_end_turn', rev: 1 });
+      expect(a.ofType('proposal_rejected')).toEqual([]);
+      expect(a.ofType('turn_timeout')).toEqual([]);
+      expect(a.ofType('state_sync').at(-1)?.view).toMatchObject({ rev: 2, activeSeat: 1 });
+    });
+
+    it.each([
+      ['draw_end_turn', { rev: 1 }],
+      ['submit_turn', { rev: 1, melds: [] }],
+      ['mexe_started', {}],
+    ])('%s on the deadline is too late: the turn times out, once', (type, fields) => {
+      const { h, a, b } = match({ timerMode: 'fast' });
+      h.advance(45_000);
+      h.send(a, { type, ...fields });
+      h.app.tickTurns();
+      for (const ws of [a, b]) {
+        expect(ws.ofType('turn_timeout').map((m) => m.seat)).toEqual([0]);
+        expect(ws.ofType('state_sync').at(-1)?.view).toMatchObject({ rev: 2, activeSeat: 1, turnMsLeft: 45_000 });
+      }
+    });
+
+    it('a room that grants Last Breath takes the move inside the breath', () => {
+      const { h, a } = match({ timerMode: 'blitz' });
+      h.advance(7_400);
+      h.send(a, { type: 'draw_end_turn', rev: 1 });
+      expect(a.ofType('turn_timeout')).toEqual([]);
+      expect(a.ofType('state_sync').at(-1)?.view).toMatchObject({ rev: 2, activeSeat: 1 });
+    });
+
+    it('a late move that closes the room gets the closing, not a second error', () => {
+      const { h, a } = match({ timerMode: 'timeattack', lastBreathMs: 0 });
+      h.advance(60_000);
+      h.send(a, { type: 'draw_end_turn', rev: 1 });
+      expect(a.ofType('error').map((e) => e.code)).toEqual(['room_closed']);
+    });
+
+    it('resolves only the room the move belongs to', () => {
+      const { h, a } = match({ timerMode: 'fast' });
+      const others = [3, 4].map((i) => h.connect(`10.0.0.${i}`).ws);
+      for (const ws of others) h.send(ws, { type: 'join_queue', name: 'P', target: 2 });
+      h.advance(90_000);
+      h.send(a, { type: 'draw_end_turn', rev: 1 });
+      for (const ws of others) expect(ws.ofType('turn_timeout')).toEqual([]);
+    });
   });
 });

@@ -15,9 +15,9 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { GameView } from '../../src/net/protocol';
-import { allSeatsReady, Client, quiescedHealth, startServer, stopServer, type Server } from './harness';
+import { freePort, allSeatsReady, Client, quiescedHealth, startServer, stopServer, type Server } from './harness';
 
-const PORT = 8794;
+let PORT = 0;
 const METRICS_TOKEN = 'soak-token-0123456789';
 
 /** Repeats, not duration: a cycle is two full matches, and a per-cycle leak in the socket/seat
@@ -114,6 +114,7 @@ describe('multiplayer session soak: repeated room lifecycles leave nothing behin
 
   beforeAll(async () => {
     // Seeded deals: a soak that fails should replay, and nothing here is about deck variety.
+    PORT = await freePort();
     server = await startServer(PORT, { MEXE_METRICS_TOKEN: METRICS_TOKEN, MEXE_TEST_SEED: '66' });
   }, 30_000);
 

@@ -1,26 +1,9 @@
 import { spawn } from 'node:child_process';
-import net from 'node:net';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { startServer, stopServer, type Server } from './harness';
+import { freePort, startServer, stopServer, type Server } from './harness';
 
 const TSX = path.join(process.cwd(), 'node_modules', '.bin', 'tsx');
-
-/** A port nothing else holds, released again immediately — same trick the e2e harness uses. */
-async function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = net.createServer();
-    probe.once('error', reject);
-    probe.listen(0, '127.0.0.1', () => {
-      const addr = probe.address();
-      if (addr === null || typeof addr === 'string') {
-        probe.close(() => reject(new Error('no port')));
-        return;
-      }
-      probe.close(() => resolve(addr.port));
-    });
-  });
-}
 
 let running: Server | null = null;
 afterEach(() => {

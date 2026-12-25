@@ -815,7 +815,7 @@ means a payload can weaken a room's terms but never lengthen a turn or buy a
 second press. `use_panic` spends one; the server refuses it for a non-active
 seat, a spent budget or a room that grants none, and answers nothing either way
 (the next `state_sync` carries the authoritative clock). Last Breath is granted
-by the server's own tick at expiry, once per turn, to a connected seat only.
+by the server at expiry, once per turn, to a connected seat only.
 
 **Time Attack** is the second Speed Mode: there is no per-turn allowance at all
 (`turnMs: 0`). Each seat is dealt a personal clock (`startClockMs`, 60s) that

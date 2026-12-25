@@ -96,7 +96,9 @@ renders `0s` and ends nothing — the authority's tick does.
 
 Move-vs-deadline race rule: an action is accepted iff the authority's own `now`
 is within the budget when the action is processed, compared against the same
-`turnStartedAt`/`turnBudgetMs` pair carried in the state. Duplicate protection
+`turnStartedAt`/`turnBudgetMs` pair carried in the state. A turn action therefore
+resolves its room's expiry before it is looked at, instead of waiting for the next
+tick: a late move times out, or lands inside a Last Breath. Duplicate protection
 stays the existing revision check (`rev !== room.rev`).
 
 ## Reconnect and rematch

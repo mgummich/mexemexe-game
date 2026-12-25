@@ -186,7 +186,9 @@ describe('OH-31 hitResyncLimit', () => {
     // Desync, dropped proposal, app resume — a legitimate client never reaches the ceiling.
     for (let i = 0; i < 5; i++) expect(hitResyncLimit(state, i * 100)).toBe(false);
     expect(hitResyncLimit(state, 500)).toBe(true);
-    expect(hitResyncLimit(state, 11_000)).toBe(false);
+    // The window's last millisecond is still inside it.
+    expect(hitResyncLimit(state, 10_000)).toBe(true);
+    expect(hitResyncLimit(state, 10_001)).toBe(false);
   });
 });
 
