@@ -148,6 +148,12 @@ export const TIMER_PRESETS: Record<'off' | 'casual' | 'fast' | 'blitz' | 'timeat
 
 export const DEFAULT_ROOM_SETTINGS: RoomSettings = TIMER_PRESETS.casual;
 
+/** A room has personal clocks exactly when it deals one. One answer, whatever the preset is
+ * called — a custom room with a starting clock is a Time Attack room. */
+export function isTimeAttack(settings: RoomSettings): boolean {
+  return settings.startClockMs > 0;
+}
+
 /**
  * The complete set of things one player can say to another online. A fixed preset list instead
  * of free text: nothing here can carry an insult, a link or a real name, so no moderation

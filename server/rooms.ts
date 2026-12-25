@@ -29,10 +29,10 @@ import {
   ledgerStatsBySeat, recordConfirmedLedgerTurn, recordDrawnLedgerTurn,
   type MatchLedger, type SeatRoundStats,
 } from './match-ledger';
-import { assistsOf, chargeSeat, creditSeat, isTimeAttack, startSeatTurn } from './speed-rules';
+import { assistsOf, chargeSeat, creditSeat, startSeatTurn } from './speed-rules';
 import { DEFAULT_RULES, RulesError } from '../src/rules/types';
 import {
-  buildView, DEFAULT_ROOM_SETTINGS, DEFAULT_ROOM_VISIBILITY,
+  buildView, DEFAULT_ROOM_SETTINGS, DEFAULT_ROOM_VISIBILITY, isTimeAttack,
   MAX_ROOM_LISTINGS, MAX_SEATS, normalizeRoomSettings, REACTION_COOLDOWN_MS, ROOM_CODE_LENGTH,
   TIMER_PRESETS,
   type ActivityEvent, type ActivityKind, type GameView, type MatchSummary, type PartyState,

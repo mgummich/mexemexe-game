@@ -331,8 +331,8 @@ it forms it, so two passes cannot select the same entry; `createMatchRoom` then
 builds the room, seats every player with the token they queued with, freezes the
 canonical casual settings and deals the match — or deletes the half-built room
 and reports failure, in which case the group goes back into the queue in its
-original wait order and is told it is still searching. Nobody is dropped
-silently.
+original wait order and is told it is still searching. The periodic sweep tries
+again, so the group is matched once a room frees up. Nobody is dropped silently.
 
 **Matchmade rooms are not negotiable rooms.** Their terms are `TIMER_PRESETS.casual`,
 chosen by the server; `room.matchmade` refuses `set_room_settings` and
@@ -828,9 +828,9 @@ A turn that *starts* on a spent clock is already expired, never untimed, so the
 next tick resolves it like any other timeout.
 The clocks ride on every view as `clocksMs` (per player index, empty in other
 modes), so a reconnecting client is told them rather than reconstructing them,
-and a rematch deals fresh ones with the match. `custom` never carries personal
-clocks: they are the Time Attack preset's, so "which mode is this?" has one
-answer.
+and a rematch deals fresh ones with the match. A `custom` room deals them too when
+its `startClockMs` is above zero: `isTimeAttack` in `src/net/protocol.ts` is the one
+answer to "does this room have personal clocks?", for server and client alike.
 
 **Ruleset availability.** One queue, one set of terms: the casual matchmaking
 queue stays on `TIMER_PRESETS.casual` and is never widened to a Speed preset —

@@ -20,6 +20,12 @@ and those remain readable in git history.
 - **The Mexe bonus was charged to a personal clock.** It is now credited there, as Panic and Freeze
   are.
 - **`mexemexe_games_started_total` missed matchmade games.**
+- **Local Blitz and Tempo clocks ran while the app was in the background.** A phone call could
+  cost a turn, or a Tempo match. The clock now holds, as it does under the pause menu.
+- **Players queued against a full server stayed unmatched after a room freed up**, until somebody
+  else joined. The periodic sweep now retries them.
+- **Custom rooms with personal clocks measured the critical warning and rhythm against the wrong
+  budget.** They now follow the seat's own clock, as the Time Attack preset does.
 - **One refused socket could end the server.** A connection turned away by a ban or a cap was
   closed before its `error` listener was attached, so a malformed frame sent during the close was
   an unhandled event: the process exited and every room went with it. The listener now comes

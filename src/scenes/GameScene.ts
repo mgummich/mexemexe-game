@@ -28,7 +28,7 @@ import {
   TEMPO_START_CLOCK_MS, TEMPO_WARN_MS, tempoCost, usePanic, useTempo,
   type AssistState, type Assists, type Rhythm, type TempoAbility, type TempoState, type TurnClock,
 } from '../game-state/timing';
-import type { ErrorMsg, GameOverMsg, GameView, SubmitTurnMeld } from '../net/protocol';
+import { isTimeAttack, type ErrorMsg, type GameOverMsg, type GameView, type SubmitTurnMeld } from '../net/protocol';
 import { OnlineSession } from '../net/online-session';
 import { createRng } from '../rules/rng';
 import { analyzeMeld, createNewGame, sortMeldCards } from '../rules/rules';
@@ -64,7 +64,7 @@ import { openRulesPanel } from '../ui/rules-panel';
 import { view } from '../ui/viewport';
 import { coverBackground } from '../ui/menu-layout';
 import { ACTION, CHROME_GOLD, CHROME_GOLD_TEXT, fitTextScale, FOCUS, STATE_FILL, SURFACE, TEXT } from '../ui/tokens';
-import { turnClockReadout } from '../ui/turn-clock';
+import { onlineTurnBudgetMs, turnClockReadout } from '../ui/turn-clock';
 import { fontStyle, gotoScene, label, PixelButton } from '../ui/widgets';
 import { debugApi, urlSeed } from '../verification/debug-api';
 import { matchDebugSurface } from '../verification/online-debug';
@@ -385,6 +385,8 @@ export class GameScene extends Phaser.Scene {
    * the one that spends it (see updateTurnTimer). */
   private turnDeadlineAt: number | null = null;
   private turnWarnMs = 0;
+  /** Ends the hold a backgrounded app put on a local clock, or null when there is none. */
+  private resumeFromHidden: (() => void) | null = null;
   /** Per-turn budget of a local Blitz match, or 0 for the untimed classic game. */
   private blitzMs = 0;
   /** This turn's full budget, whoever owns the clock. 0 in an untimed match. */
@@ -525,6 +527,7 @@ export class GameScene extends Phaser.Scene {
     this.turnBudgetMs = 0;
     this.turnWarnMs = 0;
     this.turnDeadlineAt = null;
+    this.resumeFromHidden = null;
     this.rhythm = NO_RHYTHM;
     this.assists = NO_ASSISTS;
     this.assistState = assistStateFor(NO_ASSISTS);
@@ -576,7 +579,7 @@ export class GameScene extends Phaser.Scene {
       // Anchor the clock off the view the match started with — waiting for the next state_sync
       // would leave the first turn showing nothing.
       this.turnWarnMs = config.online.view.settings.warnMs;
-      this.turnBudgetMs = config.online.view.settings.turnMs;
+      this.latchTurnBudget(config.online.view);
       this.turnDeadlineAt = config.online.view.turnMsLeft === null ? null : Date.now() + config.online.view.turnMsLeft;
     } else {
       this.personalities = config.players.map((p) => (p.isAi ? (p.personality ?? 'juninho') : null));
@@ -662,8 +665,14 @@ export class GameScene extends Phaser.Scene {
       onAppHidden(() => {
         this.cancelActiveDrag();
         this.clearSelection();
+        // Same hold as the pause overlay: a phone call must not cost a turn. `??=` because one
+        // backgrounding can fire twice (visibilitychange and pagehide), and an overlay that is
+        // already open keeps its own hold, which covers this time too.
+        if (this.locallyTimed()) this.resumeFromHidden ??= this.holdForOverlay();
       }),
       onAppVisible(() => {
+        this.resumeFromHidden?.();
+        this.resumeFromHidden = null;
         this.relayout();
         // Mobile browsers throttle/suspend sockets and timers while hidden — the C1 reconnect
         // timer may never have fired, or the connection may look open but be dead. Reuse the
@@ -861,14 +870,7 @@ export class GameScene extends Phaser.Scene {
     this.ui.lastAiReason = null; // every online seat is a person
     this.turnDeadlineAt = view.turnMsLeft === null ? null : Date.now() + view.turnMsLeft;
     this.turnWarnMs = view.settings.warnMs;
-    // Time Attack has no per-turn allowance: the budget *is* whatever the seat's own clock held
-    // when the turn began, so it is latched on the turn change rather than re-read from every
-    // frame — otherwise the critical window would shrink along with the clock it measures.
-    if (view.settings.timerMode !== 'timeattack') this.turnBudgetMs = view.settings.turnMs;
-    else if (view.turn !== this.ui.lastBudgetTurn) {
-      this.turnBudgetMs = view.turnMsLeft ?? 0;
-      this.ui.lastBudgetTurn = view.turn;
-    }
+    this.latchTurnBudget(view);
     this.ui.lastTickSecond = -1;
     this.editor = null;
     if (result.kind === 'desync') {
@@ -2040,7 +2042,7 @@ export class GameScene extends Phaser.Scene {
     if (this.turnDeadlineAt === null || this.turnBudgetMs <= 0) return;
     const msLeft = Math.max(0, this.turnDeadlineAt - Date.now());
     const roomSettings = this.online?.settings;
-    if (roomSettings?.timerMode === 'timeattack') {
+    if (roomSettings && isTimeAttack(roomSettings)) {
       // No per-turn budget to take a fraction of: Time Attack keeps rhythm by the increment, so a
       // turn that paid for itself is a turn in rhythm.
       this.rhythm = noteTurnUsed(this.rhythm, this.turnBudgetMs - msLeft, roomSettings.incrementMs);
@@ -2222,6 +2224,12 @@ export class GameScene extends Phaser.Scene {
 
   private paintNotice(message: string): void {
     this.onlineNoticeText?.setText(message).setVisible(message !== '');
+  }
+
+  private latchTurnBudget(view: GameView): void {
+    const latched = view.turn === this.ui.lastBudgetTurn ? this.turnBudgetMs : null;
+    this.turnBudgetMs = onlineTurnBudgetMs(view.settings, view.turnMsLeft, latched);
+    this.ui.lastBudgetTurn = view.turn;
   }
 
   /** A local match on a clock (Blitz or Tempo): this scene owns the deadline, not a server. */
