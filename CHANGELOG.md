@@ -4,6 +4,27 @@ All notable changes to MEXEMEXE!. Entries below are historical and are kept as
 written: some name phase audits and status files that have since been deleted,
 and those remain readable in git history.
 
+## Unreleased — Mobile play, tutorial and match stats
+
+- **Added: a hand sort that groups ready melds.** The sort button gains a third mode that puts
+  legal runs and sets together, and it also works while waiting for a turn.
+- **Added: one-tap plays from the hand.** Selecting a card that completes a meld, or that fits
+  exactly one meld on the table, offers the play as a button above it.
+- **Added: meld focus in portrait, one-tap run splitting and pinch zoom on the table.**
+- **Added: online match stats.** The result screen shows turns, cards played and draws per seat,
+  and how many table cards the winning move rearranged. The fields are optional on the wire, so
+  the protocol stays at v12.
+- **Changed: cards read better on small screens.** Ranks and suits stay visible in stacked melds,
+  and each suit has its own colour, chosen to survive colour-blind vision.
+- **Changed: portrait uses the full height of tall phones.** Pause moved to the top right, sort
+  sits beside the hand, and a horizontal swipe on the cards scrolls an overflowing hand.
+- **Changed: haptics are on by default.** They can be turned off in settings.
+- **Changed: the rules panel is split into topics.** Melds, Mexe, turn and speed each have a tab.
+- **Changed: the tutorial spans several turns.** An opponent now plays onto the shared table and
+  the learner extends that meld to win.
+- **Changed: the runtime is Node 26 LTS and the game runs on Phaser 4.3.** Docker base images are
+  pinned by version and digest.
+
 ## Unreleased — Whole-repository audit
 
 ### Fixed
