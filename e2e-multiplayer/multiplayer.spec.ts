@@ -1854,10 +1854,16 @@ const CHAOS_CONVERGE_MS = 20_000 * CHAOS_SCALE;
 /** Long enough for the 10s pending timeout plus the resync round trip it triggers. */
 const CHAOS_RECOVERY_MS = 25_000 * CHAOS_SCALE;
 
-/** Both seats agree on the revision, neither hashed a divergence, and the boards match. */
-async function expectConverged(host: Page, guest: Page, timeout = CHAOS_CONVERGE_MS): Promise<number> {
-  const rev = (await host.evaluate(() => window.__MEXE__.online!.rev()))!;
-  await guest.waitForFunction((r) => window.__MEXE__.online!.rev() === r, rev, { timeout });
+/**
+ * Both seats agree on the revision, neither hashed a divergence, and the boards match.
+ *
+ * Either seat can be the one lagging, so the target is the newest revision seen, never one seat's
+ * word. When both can still be behind the server, pass `minRev`: two equally stale boards match.
+ */
+async function expectConverged(host: Page, guest: Page, timeout = CHAOS_CONVERGE_MS, minRev = 0): Promise<number> {
+  const revs = await Promise.all([host, guest].map((p) => p.evaluate(() => window.__MEXE__.online!.rev()!)));
+  const rev = Math.max(minRev, ...revs);
+  await Promise.all([host, guest].map((p) => p.waitForFunction((r) => window.__MEXE__.online!.rev() === r, rev, { timeout })));
   for (const p of [host, guest]) expect(await p.evaluate(() => window.__MEXE__.online!.desyncs())).toBe(0);
   const boards = await Promise.all([host, guest].map((p) => p.evaluate(() => {
     const s = window.__MEXE__.state?.();
@@ -1943,11 +1949,13 @@ test('CH-04 @chaos: a dropped answer to the guest\'s own move recovers through t
     undefined,
     { timeout: CHAOS_CONVERGE_MS },
   );
+  const revBefore = (await guest.evaluate(() => window.__MEXE__.online!.rev()))!;
   await guest.evaluate(() => window.__MEXE__.online!.comprar());
   // The mangler runs in this process, so wait on it directly rather than on a page condition.
   for (let i = 0; i < 100 && !dropped; i++) await guest.waitForTimeout(100);
   expect(dropped).toBe(true);
-  await expectConverged(host, guest, CHAOS_RECOVERY_MS);
+  // The host may not have rendered the move yet either, so name the revision it produces.
+  await expectConverged(host, guest, CHAOS_RECOVERY_MS, revBefore + 1);
   for (const p of [host, guest]) expect(consoleErrorsOf(p)).toEqual([]);
   for (const p of [host, guest]) await p.context().close();
 });
