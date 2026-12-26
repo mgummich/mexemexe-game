@@ -8,6 +8,8 @@ copyright: MIT licensed. © 2026 Moreno Gummich.
 docs_dir: docs
 site_dir: .site
 strict: true
+not_in_nav: |
+  /specs/*.md
 
 theme:
   name: null

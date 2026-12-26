@@ -33,7 +33,7 @@ const DOCS = markdown(ROOT);
  * suggestion not built, or a directory created on demand — so the reference is the point.
  */
 const KNOWN_ABSENT = new Set([
-  'scripts/run-check.mjs', // WORKFLOW.md §13 / OUTPUT_MODES.md: a proposed wrapper, explicitly not built
+  'scripts/run-check.mjs', // WORKFLOW.md §13: a proposed wrapper, explicitly not built
   'docs/specs/', // AGENTS.md / WORKFLOW.md §14: created on demand, empty today
   'monitoring/metrics_token', // created by the operator, git-ignored (OBSERVABILITY_PRIVACY.md)
   'monitoring/grafana_password', // same

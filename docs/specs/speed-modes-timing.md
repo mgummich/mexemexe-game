@@ -1,10 +1,8 @@
-# Speed Modes — shared timing architecture (Phase 1 deliverable)
+# Speed Modes — shared timing architecture
 
-Feature spec for the Speed Modes initiative. Scope order lives in
-`docs/SPEED_MODES_IMPLEMENTATION_PHASES.md`; progress in
-`docs/SPEED_MODES_IMPLEMENTATION_STATUS.md`. Canonical docs
+Feature spec for the Speed Modes initiative (Blitz, Time Attack, Tempo). Canonical docs
 (`docs/ARCHITECTURE.md`, `docs/MULTIPLAYER.md`, `docs/GAME_RULES.md`) stay
-authoritative for shipped behaviour and are updated per phase, not by this file.
+authoritative for shipped behaviour; deferred designs and provisional tuning rationale live here.
 
 ## Goal
 

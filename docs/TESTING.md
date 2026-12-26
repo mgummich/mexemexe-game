@@ -322,7 +322,7 @@ helper logic live as pure modules under `src/table` and `src/ui`.
   margin is the continuous measurement that degrades smoothly with search quality,
   which is what gives a sample this small any resolution. Widen it with
   `npm run simulate`, not here: it costs ~2s of the suite as it stands.
-- `tests/tutorial.test.ts` — all 12 steps, the per-step allow-list, completion,
+- `tests/tutorial.test.ts` — all 13 steps, the per-step allow-list, completion,
   and the **authority boundary**: the tutorial gate is pedagogical only, so it
   can refuse a legal action and can never let an illegal one past `src/rules`
   (ARCH-021). Also the refusal itself: an off-script move is held as state the
@@ -380,7 +380,7 @@ helper logic live as pure modules under `src/table` and `src/ui`.
 
 `npm run test:watch` for the watch loop.
 
-## Property and fuzz testing — `npm run test:property`
+## Property and fuzz testing — `npm run test:property` {#property-and-fuzz-testing}
 
 `tests/property/` asks a different question from every suite above it. A unit
 test says *this deal, this meld, this answer*. A property says **this is true of
@@ -485,7 +485,7 @@ is not a different suite and it never has different assertions. The fast budget 
 inside the unit-test runtime — if a property cannot pay for itself there, it
 belongs only in extended.
 
-## Golden replays — `npm run test:replay`
+## Golden replays — `npm run test:replay` {#golden-replays}
 
 A golden replay answers one question no unit test does: *did this whole match
 still end the way it ended?* Five committed artifacts in
@@ -550,7 +550,7 @@ When a golden replay fails:
 Never edit a fixture by hand, and never relax a contract to make a run pass —
 that is the "weaken a test" prohibition in `AGENTS.md`.
 
-## Mutation testing — `npm run test:mutation`
+## Mutation testing — `npm run test:mutation` {#mutation-testing}
 
 Coverage says a line ran. Mutation testing asks the question that matters:
 **would these tests fail if the logic were subtly wrong?** Stryker rewrites one
