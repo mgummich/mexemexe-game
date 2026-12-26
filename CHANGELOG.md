@@ -4,7 +4,9 @@ All notable changes to MEXEMEXE!. Entries below are historical and are kept as
 written: some name phase audits and status files that have since been deleted,
 and those remain readable in git history.
 
-## Unreleased — Mobile play, tutorial and match stats
+## 1.13.0 — 2026-12-26
+
+### Mobile play, tutorial and match stats
 
 - **Added: a hand sort that groups ready melds.** The sort button gains a third mode that puts
   legal runs and sets together, and it also works while waiting for a turn.
@@ -25,7 +27,7 @@ and those remain readable in git history.
 - **Changed: the runtime is Node 26 LTS and the game runs on Phaser 4.3.** Docker base images are
   pinned by version and digest.
 
-## Unreleased — Whole-repository audit
+### Whole-repository audit
 
 ### Fixed
 
@@ -91,7 +93,7 @@ and those remain readable in git history.
 - **Lint and type checking cover `scripts`, `e2e-cross` and `e2e-pwa`,** and coverage counts all of
   `src/net`.
 
-## Unreleased — Stored data and wire hardening
+### Stored data and wire hardening
 
 ### Fixed
 
