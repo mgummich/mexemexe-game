@@ -405,8 +405,9 @@ three-engine form, not the Chromium-only PR variant — see [TESTING.md](TESTING
 - **Rooms are in-memory and single-process.** No horizontal scaling: two server instances
   do not share rooms, so any load balancer in front of them must pin a room's players to
   one instance, and a restart ends every match.
-- **Online alpha scope.** Private rooms by code only — no matchmaking, no accounts, no
-  ranked play, no chat, no rematch online.
+- **Online alpha scope.** No accounts, no ranked play, no chat, no spectators. Rooms are
+  private by code or invite link unless the host lists one, alongside one FIFO casual
+  matchmaking queue and in-room rematch.
 - **Rate limiting is admission caps plus edge and per-source guards, not general
   throttling.** nginx refuses more than 100 r/s from one address (burst 300) and caps request
   bodies at 1 KB; the Traefik compose files apply a per-client limit to the page (100 r/s,

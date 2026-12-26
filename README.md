@@ -69,8 +69,8 @@ Full setup, URL parameters, env vars and troubleshooting:
   optional move explanations. Personality picks the policy, difficulty picks how
   deep it searches; every tier is deterministic, budgeted, blind to hidden hands,
   and unable to confirm an illegal table.
-- **Interactive tutorial**: 12 teach-by-doing steps over a scripted table,
-  fully localized.
+- **Interactive tutorial**: 13 teach-by-doing steps over a scripted multi-turn
+  table, fully localized.
 - **Three helper modes** (Beginner / Standard / Expert) control how much
   legality feedback is shown — never what a move is allowed to do.
 - **Mobile**: portrait/landscape layouts, a full-screen tap-based Mexe editor,
@@ -78,16 +78,19 @@ Full setup, URL parameters, env vars and troubleshooting:
 - **Cosmetics**: 4 table themes, 5 card backs, 9 avatars. Purely client-side.
 - **Audio**: context-aware music (menu / mexe / game) plus procedural SFX, with
   separate volume sliders and a reduced-motion option.
-- **Online turn timer**: Casual / Fast / Off presets — or a host-only CUSTOM
-  screen — chosen in the lobby and frozen at match start, with a once-per-turn Mexe extension, a
-  warning window, reconnect grace and a missed-turn limit. The server owns the
-  clock end to end; the client only renders it.
+- **Speed Modes & turn clocks**: shared timing domain across local and online
+  play — **Blitz** (fixed per-turn clock across four difficulties + custom
+  locally, or as an online lobby preset), **Time Attack** (server-owned personal
+  clocks with increment, Freeze and Time Debt in custom rooms), and **Tempo**
+  (local survival clock + Tempo powers + Heat risk), alongside **Off / Casual /
+  Fast** and host-only **CUSTOM** online room timers with reconnect grace and a
+  missed-turn limit.
 - **Installable PWA** that works fully offline — see
   [`docs/PWA_OFFLINE.md`](docs/PWA_OFFLINE.md).
 - **Online rooms (alpha)**: 2–4-player rooms over WebSocket,
-  server-authoritative. Private by default, joined by invite link or room code,
-  with recent-room shortcuts and an optional room browser a host can opt one
-  room into — see [`docs/MULTIPLAYER.md`](docs/MULTIPLAYER.md).
+  server-authoritative. Private by default (invite link or room code), with
+  recent-room shortcuts, an optional room browser, a casual FIFO quick-match
+  queue, and in-room rematch — see [`docs/MULTIPLAYER.md`](docs/MULTIPLAYER.md).
 
 ## Controls
 
@@ -138,15 +141,10 @@ or read the sources here:
 
 ## Known limitations
 
-- Online rooms are alpha: no accounts, no ranked matchmaking, no chat, no
-  spectators, and no per-turn result stats on an online win screen (the room's
-  running score is shown; per-turn counters are local-only). Discovery is limited to
-  rooms whose host explicitly listed them; there is no public directory. Full
-  list in [`docs/MULTIPLAYER.md`](docs/MULTIPLAYER.md).
-- The turn timer is **online only** — a local hot-seat or AI match is never on a
-  clock. The host picks one of the three presets in the lobby, or a custom
-  value on the lobby's CUSTOM screen; either way the choice freezes at match
-  start.
+- Online rooms are alpha: no accounts, no ranked play or skill ratings, no chat,
+  and no spectators (one FIFO casual matchmaking queue is available, and
+  discovery is limited to rooms whose host explicitly listed them). Full list in
+  [`docs/MULTIPLAYER.md`](docs/MULTIPLAYER.md).
 - Background music is streamed, never cached, so it stays silent offline.
 - Pointer-drag drops are verified in e2e through editor hooks, not raw
   synthetic pointer drags.

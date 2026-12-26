@@ -6,12 +6,11 @@ implemented, regardless of how it reads elsewhere.
 
 ## The remaining roadmap is finished
 
-`MexeMexe_Remaining_Roadmap_Detailed.md` — Waves 6 to 12 plus the deferred visual
-wave — has been executed phase by phase. What each phase changed, what it
-verified, what it deliberately did not do, and every risk it deferred is in
-`docs/ROADMAP_STATUS.json`; `npm run health` reads that file and prints the part
-that still needs a person. This document stays what it always was: the
-player-facing view of done, next and set aside.
+Waves 6 to 12 plus the deferred visual wave have been executed phase by phase.
+What each phase changed, what it verified, what it deliberately did not do, and
+every risk it deferred is in `docs/ROADMAP_STATUS.json`; `npm run health` reads
+that file and prints the part that still needs a person. This document stays
+what it always was: the player-facing view of done, next and set aside.
 
 ## Current status
 
