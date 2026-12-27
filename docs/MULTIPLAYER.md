@@ -62,7 +62,7 @@ accounts, ranking, chat, or cosmetics sync. The game labels the entry point
 
 **Server owns truth.** It holds the only real `GameState` for a room: both
 hands, the ordered draw pile, the committed table, whose turn it is, and a
-monotonically increasing `rev`. It deals (from a server-chosen seed), validates
+monotonically increasing `rev`. It deals (from the OS CSPRNG), validates
 every proposal with the shared rules module, applies accepted proposals,
 computes wins and stalemates, and broadcasts redacted views.
 
@@ -126,7 +126,7 @@ cannot leak an opponent's hand in an online match.
    clears every ready bit (`setRoomSettings` returns `changed`), because a ready
    bit is agreement to the terms that were on screen when it was pressed; an
    idempotent re-send of the same settings changes nothing. Seat 0 sends
-   `start_game`; server requires 2–4 occupied ready seats, picks seed, deals,
+   `start_game`; server requires 2–4 occupied ready seats, shuffles, deals,
    sets `rev = 1`, and broadcasts per-seat `game_started` views.
 4. **playing** — alternating turns; every accepted action increments `rev`.
 5. **game_over** — server broadcasts winner (or stalemate result), then
@@ -500,7 +500,7 @@ submission that caused it.
 |---|---|---|
 | `room_joined` | `code`, `seat`, `token`, `players`, `settings`, `hostSeat`, `party`, `visibility` | token is the reconnect key; `players[].wins` is the session score; `visibility` is always `private` for a new room |
 | `room_state` | `players` (each entry carries its own `ready`/`connected`/`wins`), `settings`, `hostSeat`, `locked`, `party`, `visibility` | lobby updates; `locked` is true once the match started and the settings are frozen. `ready` doubles as the rematch vote between matches (§3c). `visibility` is server-owned (§3d) |
-| `game_started` | `view` | broadcast per seat after host `start_game`; the server never sends shuffle seed, and `rev` lives inside `view.rev` |
+| `game_started` | `view` | broadcast per seat after host `start_game`; the deal has no seed to send, and `rev` lives inside `view.rev` |
 | `state_sync` | `view` (redacted, `rev` and `hash` inside it) | the only source of truth on the client; `view.seats` maps its player indices back to room seats (§3f) |
 | `proposal_rejected` | `reqId`, `reasons: ReasonCode[]` | codes, not prose |
 | `turn_timeout` | `seat` | the server ended that seat's turn (clock expired, or absent past the reconnect grace); the authoritative result already arrived as a `state_sync` |
@@ -945,8 +945,8 @@ Assumed: no accounts, no authentication beyond the room code and session
 token; anyone with a code can attempt to join an open room; the alpha is for
 friends, not for hostile scale. Mitigated: hidden-information leaks (redacted
 views), forged cards (id rehydration), out-of-turn play (seat check), replay
-and double-submit (revision + in-flight lock), malformed input (boundary
-validation), seed manipulation (server-chosen seed).
+and double-submit (revision check), malformed input (boundary
+validation), deal prediction (OS CSPRNG shuffle, no seed).
 
 Resource abuse is bounded rather than solved. The controls, smallest first:
 a per-connection message-rate guard closes a looping client (`1008`); ten
@@ -968,10 +968,11 @@ client. Those are per-request limits; a WebSocket's messages stay bounded by the
 server's flood guard, and a client address banned by the operator
 (`MEXE_BANNED_IPS`) is closed with `1008` before it can occupy a seat.
 
-Credentials use the OS CSPRNG (`getrandom`), never the gameplay RNG: session tokens are
+Credentials and the live deal use the OS CSPRNG (`getrandom`), never the gameplay RNG: session tokens are
 random v4 UUIDs, room codes are rejection-sampled over the 28-symbol alphabet and
-retried on collision. The gameplay deal stays seeded and deterministic, and its
-seed is server-chosen and never sent. A room code is a public locator, not a
+retried on collision. A live deal has no seed, because a player could search a
+32-bit one offline from their own hand; only `MEXE_TEST_SEED`, which production
+refuses, restores the seeded deal. A room code is a public locator, not a
 credential; the session token is the only thing that owns a seat, and exactly
 one transport may hold a seat at a time (a reconnect evicts the previous one).
 

@@ -130,7 +130,9 @@ correctness / safety / privacy / determinism
   them equal. A rule changes in both or neither.
 - Rules stay pure and deterministic: no Phaser, no DOM, no `Date`, no
   `Math.random`.
-- Gameplay randomness flows through the seeded RNG.
+- Gameplay randomness flows through the seeded RNG, except a live online deal:
+  the server shuffles that from the OS CSPRNG, because a searchable seed reveals
+  hidden hands (`docs/THREAT_MODEL.md` TM-23).
 - Phaser/UI renders state and emits intents; it never decides legality.
 - Online state is server-authoritative.
 - Clients never receive or infer hidden opponent hand identities.

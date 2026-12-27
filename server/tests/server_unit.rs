@@ -727,6 +727,49 @@ fn room_lifecycle_discovery_party_reconnect_and_speed_timers() {
     assert_eq!(pmgr.get_view(&room.code, 0).unwrap().debt_ms[1], 17_000);
 }
 
+/// A player knows their own hand and the public shuffle, so a deal that any small seed reproduces
+/// can be searched offline for everyone's cards.
+#[test]
+fn a_production_deal_cannot_be_rebuilt_from_a_seed() {
+    let mut mgr = RoomManager::default();
+    let mut deals = Vec::new();
+    for _ in 0..2 {
+        let room = mgr.create_room("Alice").unwrap();
+        mgr.join_room(&room.code, "Bob").unwrap();
+        mgr.set_ready(&room.code, 0, true).unwrap();
+        mgr.set_ready(&room.code, 1, true).unwrap();
+        mgr.start_game(&room.code, 0).unwrap();
+        let state = mgr.get_room(&room.code).unwrap().1.unwrap();
+
+        let configs: Vec<PlayerConfig> = ["Alice", "Bob"]
+            .map(|name| PlayerConfig { name: name.into(), is_ai: false, ai_type: None })
+            .to_vec();
+        let reseeded = create_new_game(state.seed, &configs, DEFAULT_RULES).unwrap();
+        assert_ne!(state.draw_pile, reseeded.draw_pile, "the recorded seed rebuilds the deal");
+
+        let mut ids: Vec<String> = state
+            .players
+            .iter()
+            .flat_map(|p| &p.hand)
+            .chain(&state.draw_pile)
+            .map(|c| c.id.clone())
+            .collect();
+        let mut full: Vec<String> = create_deck(DEFAULT_RULES).into_iter().map(|c| c.id).collect();
+        ids.sort_unstable();
+        full.sort_unstable();
+        assert_eq!(ids, full, "every card dealt exactly once");
+
+        // Without a seed, the crash replay has to carry the dealt state itself.
+        let replay = mgr.crash_room(&room.code).unwrap();
+        let ReplayStart::Snapshot { state: captured } = replay.start else {
+            panic!("a production crash replay must be a snapshot");
+        };
+        assert_eq!(captured.draw_pile, state.draw_pile);
+        deals.push(state.draw_pile);
+    }
+    assert_ne!(deals[0], deals[1]);
+}
+
 // ---------------------------------------------------------------------------
 // 6. ServerApp constructible dispatcher & privacy-scrubbed crash replay
 // ---------------------------------------------------------------------------

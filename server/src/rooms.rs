@@ -19,8 +19,9 @@ use crate::protocol::{
 };
 use crate::replay::Replay;
 use crate::rules::{
-    apply_confirmed_turn, can_confirm_turn, cards_conserved, create_new_game, draft_from_card_ids,
-    draw_and_end_turn, timer_expire_turn, ConfirmResult, GamePhase, GameState, PlayerConfig,
+    apply_confirmed_turn, can_confirm_turn, cards_conserved, create_deck, create_new_game,
+    deal_new_game, draft_from_card_ids, draw_and_end_turn, shuffle_deck_with, timer_expire_turn,
+    ConfirmResult, GamePhase, GameState, PlayerConfig,
     ReasonCode, RulesError, RulesErrorCode, DEFAULT_RULES,
 };
 use crate::seat::{new_seat, past_grace, Seat};
@@ -60,13 +61,16 @@ pub fn default_gen_code() -> String {
     out
 }
 
-pub fn default_gen_seed() -> i64 {
+/// Unbiased index below `n` from the OS CSPRNG.
+fn secure_index(n: usize) -> usize {
+    let n = u32::try_from(n).expect("a deck index fits u32");
+    let limit = u32::MAX - u32::MAX % n;
     let mut b = [0u8; 4];
     loop {
         getrandom::getrandom(&mut b).expect("OS CSPRNG available");
-        let v = u32::from_le_bytes(b) & 0x7fff_ffff;
-        if v < 0x7fff_ffff {
-            return i64::from(v);
+        let v = u32::from_le_bytes(b);
+        if v < limit {
+            return (v % n) as usize;
         }
     }
 }
@@ -88,6 +92,8 @@ pub struct RoomManagerDeps {
     pub now: Option<Box<dyn Fn() -> i64 + Send>>,
     pub gen_code: Option<Box<dyn FnMut() -> String + Send>>,
     pub gen_token: Option<Box<dyn FnMut() -> String + Send>>,
+    /// Tests only. A seeded deal can be searched offline from one hand, revealing every other card;
+    /// without this, deals are shuffled from the OS CSPRNG.
     pub gen_seed: Option<Box<dyn FnMut() -> i64 + Send>>,
     pub disconnect_grace_ms: Option<i64>,
     pub idle_timeout_ms: Option<i64>,
@@ -169,7 +175,7 @@ pub struct RoomManager {
     now: Box<dyn Fn() -> i64 + Send>,
     gen_code: Box<dyn FnMut() -> String + Send>,
     gen_token: Box<dyn FnMut() -> String + Send>,
-    gen_seed: Box<dyn FnMut() -> i64 + Send>,
+    gen_seed: Option<Box<dyn FnMut() -> i64 + Send>>,
     disconnect_grace_ms: i64,
     idle_timeout_ms: i64,
     max_rooms: usize,
@@ -190,7 +196,7 @@ impl RoomManager {
             now: deps.now.unwrap_or_else(|| Box::new(system_now_ms)),
             gen_code: deps.gen_code.unwrap_or_else(|| Box::new(default_gen_code)),
             gen_token: deps.gen_token.unwrap_or_else(|| Box::new(random_uuid_v4)),
-            gen_seed: deps.gen_seed.unwrap_or_else(|| Box::new(default_gen_seed)),
+            gen_seed: deps.gen_seed,
             disconnect_grace_ms: deps
                 .disconnect_grace_ms
                 .unwrap_or(DEFAULT_DISCONNECT_GRACE_MS),
@@ -725,7 +731,7 @@ impl RoomManager {
         code: &str,
         seat: usize,
     ) -> Result<Vec<RoomPlayerSummary>, ServerErrorCode> {
-        let seed = (self.gen_seed)();
+        let seed = self.gen_seed.as_mut().map(|gen| gen());
         let match_id = (self.gen_token)();
         let now = (self.now)();
         let room = self
@@ -758,8 +764,14 @@ impl RoomManager {
                 ai_type: None,
             })
             .collect();
-        let dealt = create_new_game(seed, &configs, DEFAULT_RULES)
-            .map_err(|_| ServerErrorCode::InternalError)?;
+        let dealt = match seed {
+            Some(seed) => create_new_game(seed, &configs, DEFAULT_RULES),
+            None => {
+                let deck = shuffle_deck_with(&create_deck(DEFAULT_RULES), secure_index);
+                deal_new_game(&deck, 0, &configs, DEFAULT_RULES)
+            }
+        }
+        .map_err(|_| ServerErrorCode::InternalError)?;
         room.ledger = Some(create_match_ledger(dealt.clone()));
         room.state = Some(dealt);
         room.rev = 1;

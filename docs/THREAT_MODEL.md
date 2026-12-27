@@ -16,7 +16,7 @@ passwords, no payments, no personal profiles and no database.**
 
 | Asset | Why it matters | Where it lives |
 |---|---|---|
-| Hidden game state (opponent hands, the draw pile, the shuffle seed) | knowing them is cheating, and there is no way to un-know them | server memory only; clients hold a redacted projection |
+| Hidden game state (opponent hands, the draw pile) | knowing them is cheating, and there is no way to un-know them | server memory only; clients hold a redacted projection |
 | Seat ownership (the reconnect token) | it is the only credential in the system; holding it *is* being that player | `sessionStorage` in one tab, paired with the endpoint that issued it |
 | Match integrity (legality, turn order, revision) | a game that can be cheated is not the game | `src/rules` on the server; the client never decides legality |
 | Room availability | a room farm denies play to everyone else | server admission and per-source budgets |
@@ -76,6 +76,7 @@ Priorities use the repo's own scale ([ARCHITECTURE_AUDIT.md](ARCHITECTURE_AUDIT.
 | TM-19 | Timing or behavioural inference about an opponent (how long they thought) | client | P3 | accepted | inherent to a turn-based game played by humans; a player sees their own clock and nothing about the opponent's hidden state, so no rule information is derivable from response timing |
 | TM-20 | A hostile *player* rather than a hostile client: stalling, rage-quitting, abusive display names | product | P3 | bounded | the turn timer and missed-turn limit end a stalled turn; names are normalized, stripped to letters/digits/spaces and cut to 12 code points server-side, so a modified client cannot inject control, bidi or zero-width characters. `MEXE_BANNED_IPS` is the operator's ban lever. There is still no in-product report flow — reports arrive out of band — and no chat to abuse |
 | TM-22 | A malformed or hostile frame reaches the client (server regression, protocol change on one side, a server the player was pointed at) | wire → client | P1 | mitigated | `parseServerMessage` refuses anything that is not a protocol frame — version, type, per-type fields and wire bounds — before the transport stores a token or a listener reads it. The view-as-state question stays with `viewProjectionProblem`/the digest (MULTIPLAYER.md §5a). `tests/net/parse-server-message.test.ts` |
+| TM-23 | A player reconstructs the deal offline: their own hand plus the public shuffle identify a 31-bit seed, and with it every hand and the draw pile | shuffle | P0 | mitigated | a live deal has no seed: `server/src/rooms.rs` runs Fisher-Yates from the OS CSPRNG with unbiased indices. `MEXE_TEST_SEED` restores the seeded deal for tests and is a fatal config error in production. `server/tests/server_unit.rs` (`a_production_deal_cannot_be_rebuilt_from_a_seed`) |
 
 ## What this model deliberately does not include
 

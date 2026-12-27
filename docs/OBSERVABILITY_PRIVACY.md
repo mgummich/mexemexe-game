@@ -256,7 +256,8 @@ deal. That is harmless offline — it is the reporter's own game — and is one
 reason `replay()` returns `null` online: the client holds a redacted projection
 there, and a client-side replay of a live multiplayer match would be both a
 fiction and a privacy question nobody needs to answer. Server-side
-reproduction, if it is ever built, starts from the room's own seed.
+reproduction, if it is ever built, starts from the dealt state: a live deal has
+no seed.
 
 ### Replay, play log and save are three artifacts
 

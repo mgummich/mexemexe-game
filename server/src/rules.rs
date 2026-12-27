@@ -307,10 +307,14 @@ pub fn create_deck(config: RulesConfig) -> Vec<Card> {
 }
 
 pub fn shuffle_deck(deck: &[Card], rng: &mut SeededRng) -> Vec<Card> {
+    shuffle_deck_with(deck, |n| rng.int(n))
+}
+
+/// Fisher-Yates over any index source; `pick(n)` must return a value below `n`.
+pub fn shuffle_deck_with(deck: &[Card], mut pick: impl FnMut(usize) -> usize) -> Vec<Card> {
     let mut out = deck.to_vec();
     for i in (1..out.len()).rev() {
-        let j = rng.int(i + 1);
-        out.swap(i, j);
+        out.swap(i, pick(i + 1));
     }
     out
 }
@@ -347,7 +351,17 @@ pub fn create_new_game(
 ) -> Result<GameState, RulesError> {
     let mut rng = SeededRng::new(seed);
     let deck = shuffle_deck(&create_deck(config), &mut rng);
-    let (hands, draw_pile) = deal_initial_hands(&deck, player_configs.len(), config.hand_size)?;
+    deal_new_game(&deck, seed, player_configs, config)
+}
+
+/// Starts a game from an already shuffled deck; `seed` is only recorded.
+pub fn deal_new_game(
+    deck: &[Card],
+    seed: i64,
+    player_configs: &[PlayerConfig],
+    config: RulesConfig,
+) -> Result<GameState, RulesError> {
+    let (hands, draw_pile) = deal_initial_hands(deck, player_configs.len(), config.hand_size)?;
     let players = player_configs
         .iter()
         .zip(hands)

@@ -635,7 +635,7 @@ one.
 **Online is not client-replayable.** `window.__MEXE__.replay()` returns `null`
 online: the local store there holds `viewToState`'s redacted projection with
 placeholder opponent cards, so its actions never ran against authoritative
-state. Server-side reproduction would start from the room's own seed. Network
+state. Server-side reproduction would start from the dealt state. Network
 race reproduction needs what a gameplay replay deliberately omits — revision
 order, message arrival order, disconnect/reconnect timing — and belongs in a
 transport-level trace, not in this format.

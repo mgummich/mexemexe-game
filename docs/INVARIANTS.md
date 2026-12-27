@@ -59,9 +59,9 @@ only — the regression risk during Phase 3/4 extraction).
 
 | ID | Invariant | Enforced by | Scenarios |
 |---|---|---|---|
-| INV-R1 | All gameplay randomness comes from the state's seeded stream. No `Math.random`, `Date.now` or wall clock in `rules`, `mexe-mode`, `game-state`, `table` or the wire contract. | test — `tests/boundaries.test.ts` scans those folders | SCN-02 |
+| INV-R1 | All gameplay randomness comes from the state's seeded stream, except a live online deal (INV-R3). No `Math.random`, `Date.now` or wall clock in `rules`, `mexe-mode`, `game-state`, `table` or the wire contract. | test — `tests/boundaries.test.ts` scans those folders | SCN-02 |
 | INV-R2 | Same initial state + same seed + same action sequence ⇒ identical result, including AI decisions. | test — `probes` determinism, `tests/ai.test.ts` determinism, `tests/property/state.property.test.ts` (same state + action twice), the golden replay corpus | SCN-02, SCN-16 |
-| INV-R3 | Online, the server picks the deal seed (`RoomManager.genSeed`). No client input reaches it. | structure — the seed is generated inside `startGame`; no protocol message carries one | SCN-20 |
+| INV-R3 | Online, the server shuffles a live deal from the OS CSPRNG, so no seed reproduces it. No client input reaches it. | test — `server/tests/server_unit.rs` (`a_production_deal_cannot_be_rebuilt_from_a_seed`); structure — no protocol message carries a seed | SCN-20 |
 | INV-R4 | Non-gameplay randomness (reconnect jitter, sfx detune, the cosmetic AI emote roll) never changes a game outcome. | convention — documented exception, see ARCH-017 | — |
 
 ### AI — owner: `src/ai` behind `AiPlayer`
