@@ -8,7 +8,7 @@
  * the connection cap, hand privacy, secret-free logs, baseline resource counts); this file adds
  * the bounds and the isolation guarantees that suite does not reach.
  */
-import type { Socket } from 'node:net';
+import net, { type Socket } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { freePort, Client, health, quiescedHealth, startServer, stopServer, type Server } from './harness';
@@ -132,6 +132,14 @@ describe('OH room-creation budget behind a trusted proxy', () => {
     expect(await createFrom('2.2.2.2, 198.51.100.9')).toBe('ok');
     expect(await createFrom('3.3.3.3, 198.51.100.9')).toBe('refused');
   }, 30_000);
+
+  it('a non-ASCII byte in the client-supplied chain does not hide the address the proxy appended', async () => {
+    // Dropping the undecodable header would fall back to the proxy's own address, which is neither
+    // banned nor out of budget.
+    expect(await createFrom('198.51.100.10')).toBe('ok');
+    expect(await createFrom('198.51.100.10')).toBe('ok');
+    expect(await createFrom('\u00ff, 198.51.100.10')).toBe('refused');
+  }, 30_000);
 });
 
 describe('OH refused sockets stay harmless', () => {
@@ -160,6 +168,44 @@ describe('OH refused sockets stay harmless', () => {
     await held.next('pong');
     held.close();
   }, 15_000);
+});
+
+describe('OH unfinished HTTP requests are bounded', () => {
+  let PORT = 0;
+  let server: Server;
+
+  beforeAll(async () => {
+    PORT = await freePort();
+    server = await startServer(PORT);
+  }, 30_000);
+
+  afterAll(() => stopServer(server));
+
+  it('closes a connection that never finishes its request headers', async () => {
+    // Admission runs after the upgrade, so no connection cap counts these sockets.
+    const closedWithin = (bytes: string): Promise<boolean> =>
+      new Promise((resolve) => {
+        const s = net.connect(PORT, '127.0.0.1', () => s.write(bytes));
+        const timer = setTimeout(() => {
+          resolve(false);
+          s.destroy();
+        }, 15_000);
+        s.on('error', () => undefined);
+        s.on('close', () => {
+          clearTimeout(timer);
+          resolve(true);
+        });
+        s.resume();
+      });
+    const half = 'GET /health HTTP/1.1\r\nHost: x\r\n';
+    // Silent, half-sent, and half-sent after one complete request on the same connection.
+    expect(await Promise.all([closedWithin(''), closedWithin(half), closedWithin(`${half}\r\n${half}`)])).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect((await health(PORT)).ok).toBe(true);
+  }, 25_000);
 });
 
 describe('OH Origin policy', () => {

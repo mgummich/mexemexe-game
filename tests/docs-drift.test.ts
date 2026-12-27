@@ -53,7 +53,7 @@ const TOP_LEVEL = /^(src|server|tests|e2e|e2e-cross|e2e-multiplayer|e2e-pwa|scri
  * without its extension does (`tests/probes`, `server/lobby-soak`, `src/core/settings`).
  */
 function resolves(p: string): boolean {
-  const candidates = [p, `${p}.ts`, `${p}.mjs`, `${p}.test.ts`, path.join(p, 'index.ts'), path.join('tests', `${p}.test.ts`)];
+  const candidates = [p, `${p}.ts`, `${p}.rs`, `${p}.mjs`, `${p}.test.ts`, path.join(p, 'index.ts'), path.join('tests', `${p}.test.ts`)];
   return candidates.some((c) => fs.existsSync(path.join(ROOT, c)));
 }
 
@@ -76,8 +76,8 @@ describe('canonical docs still describe the code', () => {
     for (const doc of DOCS.filter((d) => !HISTORICAL.has(d))) {
       const text = fs.readFileSync(path.join(ROOT, doc), 'utf8');
       for (const m of text.matchAll(/`([^`\s]+)`/g)) {
-        // `file.ts:184` and `file.ts:symbol` are locations, not paths — keep the file half.
-        const raw = m[1]!.replace(/[.,;:)]+$/, '').split('#')[0]!.replace(/\.ts:.*$/, '.ts');
+        // `file.ts:184`, `file.rs:symbol`, etc. are locations, not paths — keep the file half.
+        const raw = m[1]!.replace(/[.,;:)]+$/, '').split('#')[0]!.replace(/\.(ts|rs):.*$/, '.$1');
         if (!TOP_LEVEL.test(raw) || KNOWN_ABSENT.has(raw)) continue;
         if (/[*<>{}|]|\.\.\./.test(raw)) continue; // a glob or a placeholder, not a path
         if (!resolves(raw)) missing.push(`${doc}: ${raw}`);

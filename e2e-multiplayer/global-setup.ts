@@ -1,13 +1,13 @@
 import fs from 'node:fs';
+import { ensureServerBinary } from './harness';
 
 /**
- * Clears the previous run's evidence shards. Every worker in multiplayer.spec.ts and lobby.spec
- * .ts writes its own shard under docs/screenshots/, and the gate merges them, so a leftover shard
- * from an earlier run would otherwise let the gate pass on evidence this run never produced.
- * Mirrors e2e/global-setup.ts.
+ * Clears the previous run's evidence shards and prebuilds `mexe-server` once before parallel
+ * workers start, so workers spawn the native binary directly without Cargo build-lock contention.
  */
 export default function globalSetup(): void {
   for (const dir of ['verify-multiplayer-log-parts', 'verify-lobby-log-parts']) {
     fs.rmSync(`docs/screenshots/${dir}`, { force: true, recursive: true });
   }
+  ensureServerBinary();
 }

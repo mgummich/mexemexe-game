@@ -1,36 +1,33 @@
-# Shared install layer: full node_modules, including the dev tooling that builds
-# both images (vite/typescript for the bundle, esbuild for the server).
+# Static Rust build stage for the WebSocket server: compiles a stripped, statically linked
+# musl binary with zero dynamic interpreter (`INTERP`) so the runtime stage needs `scratch` only.
+# Independent of the Node `deps` stage, so `--target server` never downloads Node or runs `npm ci`.
+FROM rust:1.100.1-alpine3.25@sha256:1906bb6dd3d6de828a5b0707f06fb35c1f1de4e79c3bceb0193df54e7caa6d32 AS server-build
+RUN apk add --no-cache musl-dev binutils
+WORKDIR /app
+# musl links statically by default. Forcing it with RUSTFLAGS also hits the build's proc-macros,
+# which cannot be static, and fails; the readelf check below is what holds the result to it.
+COPY server/Cargo.toml server/Cargo.lock ./server/
+COPY server/src ./server/src
+RUN cargo build --release --locked --manifest-path server/Cargo.toml --bin mexe-server \
+    && ! readelf -l server/target/release/mexe-server | grep -q INTERP
+
+# Online-alpha WebSocket server: stripped static Rust binary on `scratch` and nothing else.
+# Zero OS packages, zero shell, zero runtime interpreter or build tooling (docs/THREAT_MODEL.md
+# TM-17). Runs unprivileged as uid/gid 65532:65532 (nonroot, TM-16): the server binds 8787 and
+# writes nothing to disk, so root buys it nothing.
+FROM scratch AS server
+WORKDIR /app
+COPY package.json ./package.json
+COPY --from=server-build /app/server/target/release/mexe-server /app/mexe-server
+USER 65532:65532
+EXPOSE 8787
+ENTRYPOINT ["/app/mexe-server"]
+
+# Client build dependencies: full node_modules for Vite + TypeScript bundling.
 FROM node:26.15.1-alpine3.25@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts && npm rebuild esbuild
-
-# Bundle the server into one ESM file. `ws` stays external: it is CommonJS and
-# its dynamic `require('events')` cannot survive being bundled into ESM. It is
-# the only runtime module the final image needs, so it is copied on its own.
-# See docs/THREAT_MODEL.md TM-17 for why the transpiler stops here.
-FROM deps AS server-build
-COPY src ./src
-COPY server ./server
-RUN ./node_modules/.bin/esbuild server/index.ts \
-      --bundle --platform=node --format=esm --target=node26 \
-      --external:ws --outfile=dist-server/server.mjs
-
-# Online-alpha WebSocket server: compiled JS + `ws`, and nothing else. No npm
-# install, no tsx/esbuild, no phaser — an image that cannot rewrite its own code
-# and carries no build tooling. Drops to the built-in unprivileged `node` user
-# (docs/THREAT_MODEL.md TM-16): the server binds 8787 and writes nothing to
-# disk, so root buys it nothing.
-FROM node:26.15.1-alpine3.25@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS server
-WORKDIR /app
-# Read at startup for the build string in the startup log. The bundle sits one folder below it,
-# as server/index.ts does in the repo, because it looks for ../package.json.
-COPY package.json ./
-COPY --from=server-build /app/dist-server/server.mjs ./server/server.mjs
-COPY --from=server-build /app/node_modules/ws ./node_modules/ws
-USER node
-EXPOSE 8787
-CMD ["node", "server/server.mjs"]
 
 FROM deps AS build
 # Baked into the bundle at build time; see docs/SELF_HOSTING.md for HTTPS/wss setups.

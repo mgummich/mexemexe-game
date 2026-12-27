@@ -125,7 +125,9 @@ correctness / safety / privacy / determinism
 
 ## Non-negotiable invariants
 
-- `src/rules` is the only gameplay-legality authority.
+- `src/rules` is the canonical gameplay-legality authority; the Rust server's
+  `server/src/rules.rs` mirrors it and `tests/rules-rust-parity.test.ts` holds
+  them equal. A rule changes in both or neither.
 - Rules stay pure and deterministic: no Phaser, no DOM, no `Date`, no
   `Math.random`.
 - Gameplay randomness flows through the seeded RNG.
@@ -158,7 +160,7 @@ read the failure rather than working around it:
 
 | Guard | Catches |
 | --- | --- |
-| `tests/boundaries.test.ts` | a forbidden import, a clock or `Math.random` in domain code, Phaser outside presentation, legality declared outside `src/rules`, a new upward `src/core` dependency, web storage touched by a third module |
+| `tests/boundaries.test.ts` | a forbidden import, a clock or OS randomness in domain code (TypeScript or Rust), Phaser outside presentation, legality declared outside `src/rules`, a new upward `src/core` dependency, web storage touched by a third module |
 | `tests/docs-drift.test.ts` | a doc naming a script, path or version constant that no longer exists |
 | `tests/deployment.test.ts` | a security header or the CSP's shape going missing from `nginx.conf` |
 | `tests/no-telemetry.test.ts` | an upload path, an analytics vendor, a persistent identifier |

@@ -14,7 +14,7 @@ export const PROTOCOL_VERSION = 12;
 // Shared room shape (one owner for facts both runtimes state)
 // ---------------------------------------------------------------------------
 
-/** Characters in a room code. The server generates them (`server/rooms.ts`) and the client
+/** Characters in a room code. The server generates them (`server/src/rooms.rs`) and the client
  * renders/parses input against the same length — one contract, stated once. */
 export const ROOM_CODE_LENGTH = 5;
 
@@ -201,7 +201,7 @@ export type RoomListingStatus = 'waiting' | 'full';
  * is not `listed` never becomes one of these at all.
  *
  * The code is in here on purpose: it is a locator, not a credential, and a browser card the
- * player cannot act on would be pointless. Guess-rate protection (server/connections.ts) is what
+ * player cannot act on would be pointless. Guess-rate protection (`server/src/connections.rs`) is what
  * makes the code safe to publish, not its obscurity.
  */
 export interface RoomListing {

@@ -253,7 +253,7 @@ export class WinScene extends Phaser.Scene {
       // D15: nothing in GameScene or this scene otherwise listens for the room_state the server
       // broadcasts after the opponent's leave_room, so the survivor never learned they left and
       // silently walked into a solo lobby via REMATCH. REMATCH itself stays offered — the room
-      // (and its host authority, see server/rooms.ts leaveRoom) still works once someone else
+      // (and its host authority, see server/src/rooms.rs leave_room) still works once someone else
       // joins — but the player is told what actually happened.
       const leftNotice = this.add
         .text(cx(), buttonY0 + 64, '', { ...fontStyle(7, TEXT.error), align: 'center', wordWrap: { width: panelW(360) } })
