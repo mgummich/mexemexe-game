@@ -94,14 +94,21 @@ jobs:
     # for everything except a pure documentation change.
     if: needs.scope.outputs.docs_only == 'false'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
       - uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: npm
       - run: npm ci
+      - run: cargo test --locked --manifest-path server/Cargo.toml
       - run: npm run lint
       - run: npm run test
       - run: npm run build
@@ -127,7 +134,7 @@ jobs:
           tags: mexe-server:ci
           cache-from: type=gha,scope=server-ci
           cache-to: type=gha,mode=max,scope=server-ci
-      - name: Boot it and check /health
+      - name: Boot it and check /health and --healthcheck
         run: |
           docker run -d --name mexe-server -p 8787:8787 mexe-server:ci
           for i in $(seq 1 30); do
@@ -136,14 +143,24 @@ jobs:
           done
           curl -fsS http://localhost:8787/health | tee /tmp/health.json
           grep -q '"ok":true' /tmp/health.json
-      - name: It must not be running as root
+          docker exec mexe-server /app/mexe-server --healthcheck
+      - name: It must not be running as root (TM-16)
         run: |
-          whoami_in_container=$(docker exec mexe-server whoami)
-          echo "container user: $whoami_in_container"
-          test "$whoami_in_container" = "node"
-      - name: It must carry no transpiler (TM-17)
+          pid=$(docker inspect -f '{{.State.Pid}}' mexe-server)
+          uid=$(awk '/^Uid:/{print $2}' "/proc/$pid/status")
+          echo "container uid: $uid"
+          test "$uid" = "65532"
+      - name: Scratch image carries no shell, runtime or build tooling (TM-17)
         run: |
-          docker exec mexe-server sh -c 'test ! -e node_modules/tsx && test ! -e node_modules/esbuild'
+          # Lists the filesystem instead of running `! docker exec`: `set -e` ignores a failed `!`,
+          # and an exec that fails for any other reason would look like a missing shell.
+          docker export mexe-server -o /tmp/server-image.tar
+          tar -tf /tmp/server-image.tar > /tmp/server-files.txt
+          grep -qx 'app/mexe-server' /tmp/server-files.txt
+          if grep -E '(^|/)(sh|ash|bash|busybox|node|npm|npx|tsx|esbuild|cargo|rustc)$' /tmp/server-files.txt; then
+            echo 'shell, runtime or build tooling found in the server image'
+            exit 1
+          fi
       - name: Stop it
         if: always()
         run: docker rm -f mexe-server || true
@@ -184,11 +201,16 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
       - uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: npm
       - run: npm ci
+      - run: cargo build --release --locked --manifest-path server/Cargo.toml --bin mexe-server
       - run: npx playwright install --with-deps chromium
       # Spawns the real WS server. `--grep-invert "@chaos|@endurance"` comes from the npm script:
       # @chaos is nightly-only for the frame-ordering stress, and LB-19..LB-24 (@endurance, three
@@ -396,11 +418,16 @@ jobs:
         shard: [1, 2]
     steps:
       - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
       - uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: npm
       - run: npm ci
+      - run: cargo build --release --locked --manifest-path server/Cargo.toml --bin mexe-server
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run build
       # layout gate: canvas fits/centres on Chrome, Firefox, Safari and phone viewports

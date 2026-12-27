@@ -1,78 +1,20 @@
 /**
- * Online Phase 7 — private matchmaking and invite discovery (OD-*).
+ * Online Phase 7 — private matchmaking and invite discovery over the wire (OD-*).
  *
- * Two halves, for two different questions. The `RoomManager` block asks what the projection
- * *is* — which rooms qualify, which fields exist, where the bound is — and answers it in
- * microseconds without a socket. The integration block asks what a client can actually reach
- * over the wire: authority, lifecycle, races and the rate budget.
+ * The `RoomManager` projection unit cases live in `server/tests/server_unit.rs`; this suite
+ * verifies what a client can actually reach over the wire: authority, lifecycle, races and the
+ * rate budget.
  *
  * The privacy assertions here are deliberately written as "this exact key set", not as "does not
  * contain a token": a future field added to the listing has to be argued for in this file before
  * it can ship, which is the only version of the check that keeps working as the type grows.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { RoomManager } from '../../server/rooms';
 import { MAX_ROOM_LISTINGS } from '../../src/net/protocol';
 import { freePort, allSeatsReady, Client, startServer, stopServer, type Server } from './harness';
 
 /** Every field a browser card is allowed to carry. Nothing else may appear in a listing. */
 const LISTING_KEYS = ['code', 'hostName', 'players', 'capacity', 'status', 'timerMode'];
-
-describe('OD listing projection (RoomManager)', () => {
-  it('OD-01 a new room is private, with no way to ask for anything else', () => {
-    const rooms = new RoomManager();
-    const created = rooms.createRoom('Marina');
-    expect(created.ok).toBe(true);
-    if (!created.ok) return;
-    expect(rooms.getVisibility(created.code)).toBe('private');
-  });
-
-  it('OD-02 a private room is absent from discovery', () => {
-    const rooms = new RoomManager();
-    rooms.createRoom('Marina');
-    expect(rooms.listRooms()).toEqual([]);
-  });
-
-  it('OD-03 a listed room appears, with the room it can seat', () => {
-    const rooms = new RoomManager();
-    const created = rooms.createRoom('Marina');
-    if (!created.ok) throw new Error('create failed');
-    rooms.setVisibility(created.code, 0, 'listed');
-    expect(rooms.listRooms()).toEqual([
-      { code: created.code, hostName: 'Marina', players: 1, capacity: 4, status: 'waiting', timerMode: 'casual' },
-    ]);
-  });
-
-  it('OD-04 the projection carries exactly the safe fields and no others', () => {
-    const rooms = new RoomManager();
-    const created = rooms.createRoom('Marina');
-    if (!created.ok) throw new Error('create failed');
-    rooms.setVisibility(created.code, 0, 'listed');
-    const [listing] = rooms.listRooms();
-    expect(Object.keys(listing!).sort()).toEqual([...LISTING_KEYS].sort());
-  });
-
-  it('OD-15 a full listed room says so instead of offering a seat', () => {
-    const rooms = new RoomManager();
-    const created = rooms.createRoom('Marina');
-    if (!created.ok) throw new Error('create failed');
-    rooms.setVisibility(created.code, 0, 'listed');
-    for (const name of ['B', 'C', 'D']) rooms.joinRoom(created.code, name);
-    expect(rooms.listRooms()[0]).toMatchObject({ players: 4, capacity: 4, status: 'full' });
-    expect(rooms.joinRoom(created.code, 'E')).toEqual({ ok: false, error: 'room_full' });
-  });
-
-  it('bounds the answer, so discovery can never become a scrape', () => {
-    const rooms = new RoomManager();
-    for (let i = 0; i < MAX_ROOM_LISTINGS + 5; i++) {
-      const created = rooms.createRoom(`H${i}`);
-      if (!created.ok) throw new Error('create failed');
-      rooms.setVisibility(created.code, 0, 'listed');
-    }
-    expect(rooms.listRooms().length).toBe(MAX_ROOM_LISTINGS);
-    expect(rooms.listRooms(3).length).toBe(3);
-  });
-});
 
 describe('OD discovery over the wire', () => {
   let PORT = 0;

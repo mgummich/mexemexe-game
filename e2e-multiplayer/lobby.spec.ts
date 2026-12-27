@@ -220,7 +220,7 @@ async function playToFinish(pages: Page[], stopAtDrawCount = 0): Promise<void> {
   // happened, which is what "stuck" actually means.
   const STALL_MS = 45_000;
   // The server closes a connection that sends more than 30 messages in a second (hitFlood in
-  // server/connections.ts, the S5 flood guard) — and a 1008 close mid-drain looks exactly like
+  // server/src/connections.rs, the S5 flood guard) — and a 1008 close mid-drain looks exactly like
   // this helper hanging: the client keeps believing it is on turn, every comprar() is dropped,
   // and nothing moves until the 10s onlinePending timeout resyncs it, by which point the
   // waitForFunction below has already thrown. One draw is one inbound message, so the drain has

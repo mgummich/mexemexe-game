@@ -621,7 +621,7 @@ test('bad room code: shows a recoverable room_not_found error, not a stuck scree
 });
 
 test('room full: a 5th joiner sees a translated room_full error', async ({ browser }) => {
-  // MAX_PLAYERS is hardcoded to 4 in server/rooms.ts (not configurable from the client), so this
+  // MAX_PLAYERS is hardcoded to 4 in server/src/rooms.rs (not configurable from the client), so this
   // fills the real 4-seat cap rather than an artificially-shrunk 2-seat room — same room_full
   // path, just at the real capacity.
   const pages = await Promise.all(Array.from({ length: 5 }, () => newClient(browser)));

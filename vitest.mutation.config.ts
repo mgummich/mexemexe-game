@@ -31,10 +31,6 @@ export default defineConfig({
       'tests/viewToState.test.ts',
       'tests/online-session.test.ts',
       'tests/net/*.test.ts',
-      // Pure too, despite living under tests/server: it drives `RoomManager` in-process and holds
-      // the direct `parseClientMessage` boundary cases. The socket-driven server suites
-      // (hardening, the *.integration ones) stay out — minutes per mutant.
-      'tests/server/rooms.test.ts',
     ],
     environment: 'node',
     // Tells `expectWithinMs` (tests/helpers/timing.ts) to stand down. Wall-clock budgets measure

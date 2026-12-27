@@ -10,7 +10,7 @@ The game is two independently deployable pieces:
 | Piece            | What it is                          | Required?                             |
 | ---------------- | ----------------------------------- | ------------------------------------- |
 | Static client    | `dist/`, served by any web server    | Yes                                   |
-| WebSocket server | `server/`, Node + `ws`, port 8787    | Only for the ONLINE (ALFA) menu path  |
+| WebSocket server | `server/`, static Rust binary, port 8787 | Only for the ONLINE (ALFA) menu path  |
 
 Offline and local hot-seat play never contact the server. If the server is down, never
 deployed, or unreachable, everything except online rooms still works.
@@ -19,7 +19,7 @@ deployed, or unreachable, everything except online rooms still works.
 
 ### Server (runtime)
 
-All are read once at startup by `server/config.ts`. Every numeric variable must be a
+All are read once at startup by `server/src/config.rs`. Every numeric variable must be a
 positive whole number (`MEXE_TRUSTED_PROXY_HOPS` may be `0`); anything else fails startup with a message naming the variable,
 rather than silently falling back to a default.
 
@@ -134,7 +134,7 @@ Read it as: `ok` means the process is listening; `uptimeSec` resetting repeatedl
 process is crash-looping; `rooms`/`connections` are the live load; `protocol` must match
 the client build's protocol version or clients will be rejected on connect.
 
-The Docker healthcheck already polls this every 30s (`docker-compose.yml`).
+The Docker healthcheck runs `/app/mexe-server --healthcheck` against this endpoint every 30s (`docker-compose.yml`), so the `FROM scratch` container needs no shell, `curl` or `wget`.
 
 ## Metrics
 
@@ -160,7 +160,7 @@ The server logs one JSON object per line: `{ts, level, event, ...fields}`. **std
 worth looking at, and `verify:multiplayer` enforces exactly that by failing if the server
 writes anything to stderr on a clean run.
 
-Privacy is enforced inside the logger (`server/log.ts`), not left to call sites:
+Privacy is enforced inside the logger (`server/src/log.rs`), not left to call sites:
 
 - Any string field whose key looks sensitive — it contains `name`, `token`, `ip`,
   `address`, `remote`, `agent`, `secret`, `password`, `auth`, `code`, `email`, `session`
@@ -195,14 +195,14 @@ per-room lifecycle lines.
 
 ### Crash policy
 
-Every inbound message is already wrapped in its own try/catch, so an `uncaughtException`
+Every inbound message already runs under `catch_unwind`, so a panic anywhere else
 means the process state is unknown rather than that a client sent something hostile. The
-server logs `uncaught_exception` to stderr and then **exits with status 1** — serving rooms
+server logs `uncaught_exception` with the source location to stderr and then **exits with status 1** — serving rooms
 out of a half-applied state is worse than dropping them, and both `docker-compose.yml`
 (`restart: unless-stopped`) and any normal supervisor restart it immediately. Clients get a
 socket close and the usual single reconnect attempt; in-memory rooms are lost, as they are on
-any restart. An `unhandledRejection` is logged but does not exit: no room-mutating path
-awaits anything, so a stray rejection cannot leave room state half-applied.
+any restart. A panic inside a message handler logs `message_handler_panic`, answers that
+client `internal_error` and keeps serving.
 
 A single corrupt room is handled one level down and never reaches this path: `advanceStalledTurns`
 catches a throw per room, drops that room, and tells its sockets (`room_closed`), leaving every
@@ -290,11 +290,11 @@ decision, and each is enforced in code rather than by convention:
 | Behaviour | Development | Production | Enforced by |
 |---|---|---|---|
 | Service worker | unregistered, so a stale cache cannot shadow the dev server | registered, cache keyed by version | `src/core/pwa.ts` |
-| `MEXE_TEST_SEED` | allowed — it is how `verify:multiplayer` deals a known hand | **refuses to start** | `server/config.ts` |
-| `/metrics` | open, `curl` it | 404 without `MEXE_METRICS_TOKEN`, bearer-gated with one | `server/index.ts` |
-| Exception text in logs | kept (the operator is the developer) | dropped, only the error *class* survives | `errorFields` in `server/log.ts` |
-| `MEXE_ALLOWED_ORIGINS` | optional | **required** — the server refuses to start on silence rather than let an omission pass for a decision | `server/config.ts` |
-| Log level | `debug` | `info` | `server/config.ts` |
+| `MEXE_TEST_SEED` | allowed — it is how `verify:multiplayer` deals a known hand | **refuses to start** | `server/src/config.rs` |
+| `/metrics` | open, `curl` it | 404 without `MEXE_METRICS_TOKEN`, bearer-gated with one | `server/src/main.rs` |
+| Exception text in logs | kept (the operator is the developer) | dropped, only the error *class* survives | `error_fields` in `server/src/log.rs` |
+| `MEXE_ALLOWED_ORIGINS` | optional | **required** — the server refuses to start on silence rather than let an omission pass for a decision | `server/src/config.rs` |
+| Log level | `debug` | `info` | `server/src/config.rs` |
 | Security headers | none (Vite preview) | CSP, nosniff, referrer and frame policy from `nginx.conf` | the `web` image |
 
 The last row is worth knowing when a CSP question comes up: the browser suites
@@ -385,8 +385,8 @@ for, not what booted.
 
 | Command                     | What it gates                                                        |
 | --------------------------- | -------------------------------------------------------------------- |
-| `npm run test`              | Unit tests (rules, AI, config, logging, server rooms/connections).    |
-| `npm run lint`              | `eslint` + `tsc --noEmit`.                                            |
+| `npm run test`              | Unit + parity + live wire tests (Vitest) and Rust server unit/soak tests. |
+| `npm run lint`              | `eslint` + `tsc --noEmit` + `cargo clippy -D warnings`.               |
 | `npm run build`             | Type-check and production build.                                      |
 | `npm run preview`           | Serves the built client on `:4173`.                                   |
 | `npm run verify`            | Tests, lint, screenshot e2e, plus the console-error/FPS gate.         |
@@ -394,7 +394,7 @@ for, not what booted.
 | `npm run verify:multiplayer`| Online 2P/3P/4P, reconnect/resync, illegal-move rejection, hand privacy. |
 | `npm run verify:cross`      | Cross-viewport layout checks.                                         |
 | `npm run verify:pwa`        | Offline boot, offline play and the update handover.                   |
-| `npm run test:server`       | Server unit tests only (fast inner loop).                             |
+| `npm run test:server`       | Rust server unit/soak tests + live WebSocket wire suites (fast inner loop). |
 
 Release gate: `verify`, `verify:preview`, `verify:multiplayer` and `verify:pwa` must all pass,
 with zero console errors and zero server stderr lines. `verify:multiplayer` here means the
@@ -429,10 +429,10 @@ three-engine form, not the Chromium-only PR variant — see [TESTING.md](TESTING
   the proxy's address and `MEXE_MAX_CONNECTIONS_PER_IP` / `MEXE_MAX_ROOM_CREATES_PER_IP`
   become second global caps — raise both, or accept that they no longer separate players.
 - **Room codes are 5 characters from a 28-symbol alphabet** (~17.2M combinations), generated
-  with `crypto.randomInt` and retried on collision, throttled to ten failed lookups per
+  from the OS CSPRNG (`getrandom`) with rejection sampling and retried on collision, throttled to ten failed lookups per
   connection. Practical to brute-force only with a large, throttle-resetting connection farm;
   a per-IP failed-join counter is the next step if that ever shows up in practice. A room code
-  is a public locator, never a credential — the session token (`crypto.randomUUID`) is the only
+  is a public locator, never a credential — the session token (a CSPRNG v4 UUID) is the only
   thing that owns a seat.
 - **Origin is a stated policy, never authentication.** Production must set
   `MEXE_ALLOWED_ORIGINS` to a list or to `*`. With a list, a browser page on any other origin

@@ -62,7 +62,7 @@ accounts, ranking, chat, or cosmetics sync. The game labels the entry point
 
 **Server owns truth.** It holds the only real `GameState` for a room: both
 hands, the ordered draw pile, the committed table, whose turn it is, and a
-monotonically increasing `rev`. It deals (from a server-chosen seed), validates
+monotonically increasing `rev`. It deals (from the OS CSPRNG), validates
 every proposal with the shared rules module, applies accepted proposals,
 computes wins and stalemates, and broadcasts redacted views.
 
@@ -85,7 +85,7 @@ online application  OnlineSession (per match) · LobbyMachine (lobby screen)
    ↓ messages
 transport/protocol  NetClient over src/net/protocol
    ↓
-server authority    server/rooms.ts
+server authority    server/src/rooms.rs
 ```
 
 `OnlineSession` (`src/net/online-session.ts`) owns the projection of a server
@@ -126,7 +126,7 @@ cannot leak an opponent's hand in an online match.
    clears every ready bit (`setRoomSettings` returns `changed`), because a ready
    bit is agreement to the terms that were on screen when it was pressed; an
    idempotent re-send of the same settings changes nothing. Seat 0 sends
-   `start_game`; server requires 2–4 occupied ready seats, picks seed, deals,
+   `start_game`; server requires 2–4 occupied ready seats, shuffles, deals,
    sets `rev = 1`, and broadcasts per-seat `game_started` views.
 4. **playing** — alternating turns; every accepted action increments `rev`.
 5. **game_over** — server broadcasts winner (or stalemate result), then
@@ -500,7 +500,7 @@ submission that caused it.
 |---|---|---|
 | `room_joined` | `code`, `seat`, `token`, `players`, `settings`, `hostSeat`, `party`, `visibility` | token is the reconnect key; `players[].wins` is the session score; `visibility` is always `private` for a new room |
 | `room_state` | `players` (each entry carries its own `ready`/`connected`/`wins`), `settings`, `hostSeat`, `locked`, `party`, `visibility` | lobby updates; `locked` is true once the match started and the settings are frozen. `ready` doubles as the rematch vote between matches (§3c). `visibility` is server-owned (§3d) |
-| `game_started` | `view` | broadcast per seat after host `start_game`; the server never sends shuffle seed, and `rev` lives inside `view.rev` |
+| `game_started` | `view` | broadcast per seat after host `start_game`; the deal has no seed to send, and `rev` lives inside `view.rev` |
 | `state_sync` | `view` (redacted, `rev` and `hash` inside it) | the only source of truth on the client; `view.seats` maps its player indices back to room seats (§3f) |
 | `proposal_rejected` | `reqId`, `reasons: ReasonCode[]` | codes, not prose |
 | `turn_timeout` | `seat` | the server ended that seat's turn (clock expired, or absent past the reconnect grace); the authoritative result already arrived as a `state_sync` |
@@ -671,7 +671,7 @@ already processed, so there is no half-committed turn to recover. The same
 applies to a Mexe draft: it stays entirely on the client until FEITO, so a
 disconnect mid-draft loses the draft and nothing else — the reconnected view is
 the last committed state, byte-identical to the one before the drop
-(`tests/server/rooms.test.ts`, "a disconnect mid-turn discards only the
+(`server/tests/server_unit.rs`, "a disconnect mid-turn discards only the
 client-side draft").
 
 A `reconnect` may arrive on a socket that is *already* holding a seat in another
@@ -694,7 +694,7 @@ reconnecting leaves the turn where it was; a seat that reconnects after the turn
 moved on receives the new turn, not the one it left. A reconnect into a lobby —
 including the lobby a finished match was recycled into — returns `room_joined`
 with no view at all, so no stale playing state can survive a rematch. Pinned in
-`tests/server/reconnect.test.ts` (OR-01/02/06/07/08/09/16/25/26/27/28/29, at 2,
+`server/tests/server_unit.rs` (OR-01/02/06/07/08/09/16/25/26/27/28/29, at 2,
 3 and 4 seats).
 
 **A drop over the finish.** A seat can be disconnected at the moment the match
@@ -784,7 +784,8 @@ looping: the authoritative snapshot is the best state available either way.
 
 The server pings every socket every 15s and terminates one that has not ponged
 by the next probe, so a half-open connection releases its seat instead of
-holding it until TCP gives up. Inbound frames are capped at 16 KiB
+holding it until TCP gives up. That includes a peer that stopped reading while a
+send to it is blocked. Inbound frames are capped at 16 KiB
 (`maxPayload`) so an oversized payload is dropped before `JSON.parse`.
 
 If the seat whose turn it is has been disconnected past the grace window and at
@@ -888,7 +889,7 @@ walked-away seat holding the others on a board that only ever advances by draw,
 and a board that just ended is not that board. Closing the room there would
 replace a result screen with "a player missed too many turns" and throw away the
 rematch lobby the match had already earned
-(`tests/server/timer.test.ts`, "reports the finish, not a closed room").
+(`server/tests/server_unit.rs`, "reports the finish, not a closed room").
 
 **When there is no clock.** `startTurnClock` refuses to start one for an untimed
 room *and* for a match that just finished, so a finished game reports
@@ -930,13 +931,12 @@ notified, rather than throwing out of the tick that serves every other room —
 and the thrown value travels out with that result so the host logs
 `room_crashed` (the error *type*, never its text) instead of losing it.
 
-Truly fatal failures are deliberate, not swallowed. `uncaughtException` logs
-`uncaught_exception` (the error *type*, never its text) to stderr and exits
-with status 1: every inbound message is already wrapped in its own try/catch,
-so reaching that handler means process state is unknown, and serving rooms
+Truly fatal failures are deliberate, not swallowed. A panic outside a message
+handler logs `uncaught_exception` (its source location, never its text) to
+stderr and exits with status 1: every inbound message already runs under
+`catch_unwind`, so reaching that hook means process state is unknown, and serving rooms
 from a half-applied state is worse than dropping them. The supervisor restarts
-the process (`restart: unless-stopped` in the compose files). `unhandledRejection`
-is logged without exiting — no room-mutating path is async. See
+the process (`restart: unless-stopped` in the compose files). See
 [OPERATIONS.md](OPERATIONS.md).
 
 ## 9. Security assumptions and anti-cheat
@@ -945,8 +945,8 @@ Assumed: no accounts, no authentication beyond the room code and session
 token; anyone with a code can attempt to join an open room; the alpha is for
 friends, not for hostile scale. Mitigated: hidden-information leaks (redacted
 views), forged cards (id rehydration), out-of-turn play (seat check), replay
-and double-submit (revision + in-flight lock), malformed input (boundary
-validation), seed manipulation (server-chosen seed).
+and double-submit (revision check), malformed input (boundary
+validation), deal prediction (OS CSPRNG shuffle, no seed).
 
 Resource abuse is bounded rather than solved. The controls, smallest first:
 a per-connection message-rate guard closes a looping client (`1008`); ten
@@ -968,10 +968,11 @@ client. Those are per-request limits; a WebSocket's messages stay bounded by the
 server's flood guard, and a client address banned by the operator
 (`MEXE_BANNED_IPS`) is closed with `1008` before it can occupy a seat.
 
-Credentials use `node:crypto`, never the gameplay RNG: session tokens are
-`randomUUID`, room codes are `randomInt` over the 28-symbol alphabet and
-retried on collision. The gameplay deal stays seeded and deterministic, and its
-seed is server-chosen and never sent. A room code is a public locator, not a
+Credentials and the live deal use the OS CSPRNG (`getrandom`), never the gameplay RNG: session tokens are
+random v4 UUIDs, room codes are rejection-sampled over the 28-symbol alphabet and
+retried on collision. A live deal has no seed, because a player could search a
+32-bit one offline from their own hand; only `MEXE_TEST_SEED`, which production
+refuses, restores the seeded deal. A room code is a public locator, not a
 credential; the session token is the only thing that owns a seat, and exactly
 one transport may hold a seat at a time (a reconnect evicts the previous one).
 
@@ -1007,27 +1008,29 @@ commands; a single `docker compose` service pair is the deployment shape.
 
 ## 11. Tests
 
-Server unit suites (`tests/server/`) cover room lifecycle, legal and rejected
-turns, redaction, reconnect and a malformed-message battery; the integration
-suite spawns the real process and drives raw `ws` clients (shared harness in
-`tests/server/harness.ts`). A manager-level suite builds its `RoomManager`
-through `tests/server/manager.ts`, which injects the clock, room code,
-reconnect token and deal seed so every room test is reproducible. `tests/server/party.test.ts` and
-`tests/server/party.integration.test.ts` carry the `OS-*` party-session
+Server unit and soak suites (`server/tests/server_unit.rs`, run via `cargo test`)
+cover room lifecycle, legal and rejected turns, redaction, reconnect, timers and
+a malformed-message battery, while `tests/rules-rust-parity.test.ts` enforces
+differential parity between `src/rules`/`src/net/protocol`/`src/game-state/timing`
+and the Rust server crate; the wire integration suites (`tests/server/*.ts`)
+spawn the compiled `mexe-server` binary and drive raw `ws` clients (shared harness in
+`tests/server/harness.ts`). In-process Rust tests build `RoomManager` with injected
+clock, room code, reconnect token and deal seed so every room test is reproducible.
+`server/tests/server_unit.rs` and `tests/server/party.integration.test.ts` carry the `OS-*` party-session
 acceptance: session wins and their duplicate guard, rematch voting, between-match
 leave/join, bounded history and feed, and the room-scoped, rate-limited,
 ownership-checked reaction path over real sockets.
-`tests/server/discovery.test.ts` carries the `OD-*` discovery acceptance in two
-halves: a socket-free `RoomManager` block for what the projection *is* (private
-by default, eligibility, the exact field set, the bound) and an integration
+`server/tests/server_unit.rs` and `tests/server/discovery.test.ts` carry the `OD-*` discovery acceptance in two
+halves: a socket-free `RoomManager` block in Rust for what the projection *is* (private
+by default, eligibility, the exact field set, the bound) and a live wire integration
 block for what a client can reach (visibility authority and its lifecycle rule,
 listing privacy and cross-room isolation, seat reclaim versus a discovered join,
 stale/full/in-match rooms, the list budget, and that create/join-by-code survive
 an exhausted one). `tests/net/recent-rooms.test.ts` covers the local
 display-history list, including that it stores no credential and that corrupt
 storage is dropped rather than repaired.
-`tests/server/public-rooms.test.ts` carries the `OP-*` public-readiness
-acceptance, split the same way: a `RoomManager` block for what churn does to the
+`server/tests/server_unit.rs` and `tests/server/public-rooms.test.ts` carry the `OP-*` public-readiness
+acceptance, split the same way: a `RoomManager` block in Rust for what churn does to the
 room model (one seat per join, a same-name newcomer who owns nothing, the last
 seat going to exactly one caller, an idempotent second leave, host authority
 following the lowest occupied seat, the in-match and recycled-lobby join rules,
@@ -1036,8 +1039,8 @@ what strangers can actually race (a socket hammering `join_room`, four clients
 racing three seats, host transfer across a live churn, a double `leave_room`, a
 reconnect that reclaims rather than duplicates, reaction spam and cross-room
 isolation, a stale listing, and 2/3/4-seat rooms starting with per-seat hands).
-`tests/server/matchmaking.test.ts` and `tests/server/queue.integration.test.ts`
-carry the `OM-*` matchmaking acceptance, split the same way: a socket-free block
+`server/tests/server_unit.rs` and `tests/server/queue.integration.test.ts`
+carry the `OM-*` matchmaking acceptance, split the same way: a socket-free Rust block
 for the policy and the handoff (membership and expiry, 2/3/4 and `any` group
 formation, oldest-first selection, unique assignment under a 400-entry load,
 canonical casual settings, the refusal of settings/visibility in a matchmade
@@ -1112,28 +1115,31 @@ Files:
   browser, and the host's visibility badge.
 - `e2e-multiplayer/harness.ts` — one real server per spec file and one browser
   context per player; shared by the lobby and iOS suites.
-- `server/index.ts` — the WebSocket server process entrypoint (HTTP `/health` and
-  `/metrics`, `WebSocketServer`, intervals, signals).
-- `server/app.ts` — `createServerApp`: constructible protocol dispatcher,
+- `server/src/main.rs` — the Rust WebSocket server process entrypoint (HTTP `/health` and
+  `/metrics`, `axum` WebSocket upgrade, intervals, signals, `--healthcheck` probe, tracking allocator).
+- `server/src/app.rs` — `ServerApp`: constructible protocol dispatcher,
   broadcaster, matchmaking coordinator, rate-limit owner, and bounded privacy-scrubbed
   crash-replay ring.
-- `server/match-ledger.ts` — per-match action recorder for public round stats and
+- `server/src/match_ledger.rs` — per-match action recorder for public round stats and
   name-scrubbed `Replay` capture on `room_crashed`.
-- `server/seat.ts` — one chair: its fields, how it starts life, when it is absent.
-- `server/rooms.ts` — `RoomManager`: room lifecycle, seat/ready state, seed
+- `server/src/seat.rs` — one chair: its fields, how it starts life, when it is absent.
+- `server/src/rooms.rs` — `RoomManager`: room lifecycle, seat/ready state, seed
   generation, turn validation and application, reconnect, sweep, and
-  `createMatchRoom` (the queue's one allocation entry point).
-- `server/matchmaking.ts` — `MatchQueue`: the casual queue and its grouping
+  `create_match_room` (the queue's one allocation entry point).
+- `server/src/matchmaking.rs` — `MatchQueue`: the casual queue and its grouping
   policy (§3e). No sockets and no timers of its own; the caller drives `expire`.
-- `server/connections.ts` — per-connection state, socket attach/detach/evict,
+- `server/src/connections.rs` — per-connection state, socket attach/detach/evict,
   the windowed abuse budgets (flood, failed joins, room creation, resync, queue),
   the queue-entry ownership a connection holds, the
   Origin policy, the heartbeat liveness split, and closing every socket attached
   to a reaped room.
-- `server/config.ts` — env-derived caps and limits, validated once at startup.
-- `server/log.ts` — level-gated structured logging with redaction enforced at
+- `server/src/config.rs` — env-derived caps and limits, validated once at startup.
+- `server/src/log.rs` — level-gated structured logging with redaction enforced at
   the logger, not at call sites.
-- `server/metrics.ts` — aggregate Prometheus counters, no per-player series.
+- `server/src/metrics.rs` — aggregate Prometheus counters, no per-player series.
+- `server/src/{rules,protocol,timing,replay,rng,hash,display_name}.rs` — native Rust
+  mirrors of the shared domain/wire rules, verified against TypeScript by
+  `tests/rules-rust-parity.test.ts` (`server/examples/parity_oracle.rs`).
 
 Payload bounds in `parseClientMessage`: a `submit_turn` carries the whole draft
 table plus the hand cards being played, so it is bounded by the deck
@@ -1142,12 +1148,14 @@ table plus the hand cards being played, so it is bounded by the deck
 late-game rearrangement of a large table as a generic `bad_message` instead of a
 proposal result, which made FEITO look dead (Phase 18 finding 2).
 
-Tests: `tests/server/rooms.test.ts` and `tests/server/connections.test.ts` cover
-the manager and the socket registry in isolation; `tests/server/index.integration.test.ts`
-covers `server/index.ts` itself by spawning the real process and driving raw
-`ws` clients — malformed/oversized/out-of-room frames, the failed-join and flood
-closes, the connection cap, seat ownership and the room-hop path, hand privacy in
-a real frame, and that a clean session writes nothing to stderr.
+Tests: `server/tests/server_unit.rs` covers `RoomManager`, `MatchQueue`,
+`ConnectionRegistry`, `ServerApp` and the 12,000-step lobby soak in isolation;
+`tests/rules-rust-parity.test.ts` enforces differential parity with TypeScript;
+`tests/server/index.integration.test.ts` covers `server/src/main.rs` itself by
+spawning the compiled `mexe-server` binary and driving raw `ws` clients —
+malformed/oversized/out-of-room frames, the failed-join and flood closes, the
+connection cap, seat ownership and the room-hop path, hand privacy in a real
+frame, and that a clean session writes nothing to stderr.
 
 Run commands: `npm run server` (start the WS server, `PORT` env var, default
 8787), `npm run test:server` (server unit suite), `npm run verify:multiplayer`

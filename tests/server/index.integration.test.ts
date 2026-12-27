@@ -332,6 +332,10 @@ describe('server observability is privacy-safe (/metrics, /health, logs)', () =>
     guest.close();
   }, 20_000);
 
+  it('/health answers HEAD, which uptime monitors send', async () => {
+    expect((await fetch(`http://localhost:${PORT}/health`, { method: 'HEAD' })).status).toBe(200);
+  });
+
   it('/health stays a fixed set of aggregate fields', async () => {
     const body = (await (await fetch(`http://localhost:${PORT}/health`)).json()) as Record<string, unknown>;
     expect(Object.keys(body).sort()).toEqual(['connections', 'ok', 'protocol', 'queued', 'rooms', 'uptimeSec']);

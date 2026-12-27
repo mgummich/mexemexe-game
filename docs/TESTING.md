@@ -35,7 +35,7 @@ magnitude a developer waits for the whole category on this repo — see
 | Property / generative | ms | Invariants that hold across *every* generated deal, meld and legal action sequence — conservation, round-trips, determinism, refusal | The specific answers this game gives (that is a unit test's job), anything impure | `tests/property/` |
 | Golden replay | ms | Whole-match outcomes: the endings, the rotations, a recorded rearrangement | Any rule a unit test can prove; anything presentational | `tests/replay.test.ts` + `tests/fixtures/replays/` |
 | Application / integration | ms | Action orchestration (`LocalMatch`), online state adaptation (`OnlineSession`), lobby transitions (`LobbyMachine`), persistence and lifecycle coordination | Wire framing, rendering, engine behaviour | `tests/match`, `online-session`, `lobby`, `persistence`, `lifecycle`, `net/` |
-| Simulation | seconds | Emergent behaviour over many seeded states — AI, full matches, lobby random walks | Single rule cases, which are cheaper as unit tests | `tests/probes`, `server/lobby-soak`, `server/session-soak.integration` |
+| Simulation | seconds | Emergent behaviour over many seeded states — AI, full matches, lobby random walks | Single rule cases, which are cheaper as unit tests | `tests/probes`, `server/tests/server_unit.rs` (`lobby_soak`), `server/session-soak.integration` |
 | Server integration | seconds | Room ownership, authoritative validation, revisions, reconnect, rematch, hidden information, the wire boundary | UI, engine parity | `tests/server/` |
 | Browser E2E | minutes | Real input, Phaser interaction, scene transitions, the service worker, several real clients against the real server | Rule legality, or anything a pure function already proves | `e2e/`, `e2e-multiplayer/`, `e2e-pwa/` |
 | Cross-browser / device | minutes | Behaviour that genuinely differs per engine or form factor: pointer/touch, viewport, orientation, iOS lifecycle | A second copy of a journey already proven on Chromium | `e2e-cross/`, the `firefox`/`webkit` multiplayer projects |
@@ -111,21 +111,21 @@ instead. That is usually the smaller, better change.
 | ID | Area | Primary risk | Strongest proving test | Level | Status |
 |---|---|---|---|---|---|
 | GQA-01 | Core rules | illegal state accepted | `tests/rules.test.ts` (runs, groups, jokers, `canConfirmTurn`) | unit | Covered |
-| GQA-02 | Card integrity | card lost/duplicated | `tests/helpers/invariants.ts` → `expectCardConservation`, re-checked in `rules`, `probes` (every turn, 40 seeds), `server/rooms`, and over generated matches in `tests/property/state.property.test.ts` | unit + property + simulation + server | Covered |
+| GQA-02 | Card integrity | card lost/duplicated | `tests/helpers/invariants.ts` → `expectCardConservation`, re-checked in `rules`, `probes` (every turn, 40 seeds), `server/src/rooms.rs`, and over generated matches in `tests/property/state.property.test.ts` | unit + property + simulation + server | Covered |
 | GQA-03 | Turn flow | softlock / dead state | `tests/actions.test.ts` (the local action path: accepted, refused, after-finish, out-of-turn), `tests/probes.test.ts` (every seed terminates, turn rotation asserted each turn) | unit + simulation | Covered |
 | GQA-04 | Mexe | draft/state corruption | `tests/draft.test.ts`, `tests/probes.test.ts` undo/reset abuse; `e2e/screenshot.spec.ts` mexe + editor journeys | unit + E2E | Covered |
 | GQA-05 | End game | wrong winner/end state | `tests/rules.test.ts` win + draw-pile exhaustion; the three finished golden replays (empty hand, two-seat exhaustion, four-seat tiebreak); `e2e` `win-real-finish` | unit + golden replay + E2E | Covered |
 | GQA-06 | AI | illegal action / hang | `tests/ai.test.ts` (legality, budgets, determinism, observation redaction and no-mutation), `tests/probes.test.ts` (terminates, legal every turn), `tests/property/ai.property.test.ts` (legal, unmutated, reproducible over generated states) | unit + property + simulation | Covered |
-| GQA-07 | Multiplayer sync | state divergence | `e2e-multiplayer/multiplayer.spec.ts` state-hash agreement; `tests/server/rooms.test.ts`; `tests/property/protocol.property.test.ts` proves the same digest agreement purely, for every seat of every generated state | E2E + server + property | Covered |
+| GQA-07 | Multiplayer sync | state divergence | `e2e-multiplayer/multiplayer.spec.ts` state-hash agreement; `server/tests/server_unit.rs` + `tests/rules-rust-parity.test.ts`; `tests/property/protocol.property.test.ts` proves the same digest agreement purely, for every seat of every generated state | E2E + server + property | Covered |
 | GQA-08 | Privacy | hidden hand leaked | `tests/server/index.integration.test.ts` (privacy in a real frame, log redaction), `e2e-multiplayer` hand-privacy probe, `tests/property/protocol.property.test.ts` (no seat's view carries another hand, any state) | server + E2E + property | Covered |
-| GQA-09 | Reconnect | state/identity corruption | `tests/server/reconnect.test.ts`, `tests/net/reconnect.test.ts`, `e2e-multiplayer/lobby.spec.ts` LB reload/second-tab | server + E2E | Covered |
-| GQA-10 | Timer | race / softlock | `tests/server/timer.test.ts` — DONE vs deadline, duplicate tick, disconnect grace, post-finish clock, all on a fake clock | integration | Covered |
-| GQA-11 | Duplicate input | action processed twice | `tests/server/rooms.test.ts` double submit, `queue.integration.test.ts` duplicate join, `public-rooms.test.ts` double leave; nightly traced multiplayer for the UI double-click class | server + E2E (nightly) | Covered |
+| GQA-09 | Reconnect | state/identity corruption | `server/tests/server_unit.rs`, `tests/net/reconnect.test.ts`, `e2e-multiplayer/lobby.spec.ts` LB reload/second-tab | server + E2E | Covered |
+| GQA-10 | Timer | race / softlock | `server/tests/server_unit.rs` — DONE vs deadline, duplicate tick, disconnect grace, post-finish clock, all on a fake clock | integration | Covered |
+| GQA-11 | Duplicate input | action processed twice | `server/tests/server_unit.rs` double submit, `queue.integration.test.ts` duplicate join, `public-rooms.test.ts` double leave; nightly traced multiplayer for the UI double-click class | server + E2E (nightly) | Covered |
 | GQA-12 | Persistence | restored state differs | `tests/persistence.test.ts` (round-trip, corrupt saves, versioning), `tests/lifecycle.test.ts`, `tests/property/serialization.property.test.ts` (round-trip and refusal over generated states — where the out-of-range active seat was found) | integration + property | Covered |
 | GQA-13 | Compatibility | unusable on a target platform | `e2e-cross/` on 8 device/engine profiles; multiplayer lobby on Firefox + WebKit (nightly) | E2E | Covered |
 | GQA-14 | PWA/offline | expected offline flow unavailable | `e2e-pwa/offline.spec.ts`, `update.spec.ts`, `tests/pwa.test.ts` | E2E + unit | Covered |
 | GQA-15 | Player feedback | player cannot understand state | `tests/invalid-detail.test.ts`, `objective.test.ts`, `results-summary.test.ts`; `e2e` blocked-FEITO / reason-badge journeys. Comprehension itself is manual | unit + E2E + manual | Partial (by design) |
-| GQA-16 | Full match | emergent integration failure | `tests/probes.test.ts` (40 seeded full matches), `tests/server/lobby-soak.test.ts` (10 seeds × 1200 steps), `e2e-multiplayer` real 2/3/4P matches | simulation + E2E | Covered |
+| GQA-16 | Full match | emergent integration failure | `tests/probes.test.ts` (40 seeded full matches), `server/tests/server_unit.rs` (`lobby_soak`, 10 seeds × 1200 steps), `e2e-multiplayer` real 2/3/4P matches | simulation + E2E | Covered |
 | GQA-17 | Navigation | dead end / wrong return path | `e2e` `esc` (backs out one level at a time), `pause-draft` (draft survives pause → settings → rules → resume), `second-match` | E2E | Covered |
 | GQA-18 | Settings | state/persistence incorrect | `tests/persistence.test.ts`, `settings-layout.test.ts`, `audio.test.ts`; `e2e` `ai-settings` persistence journey | unit + integration + E2E | Covered |
 | GQA-19 | Localization | missing/mixed/raw UI copy | `tests/i18n.test.ts` — pt/en parity, every declared key non-empty and not a raw key, every `t()` literal in `src/` declared, every `plural()` base declaring its forms, interpolation/plural/fallback behaviour | unit | Covered |
@@ -134,7 +134,7 @@ instead. That is usually the smaller, better change.
 
 | GQA-25 | Assets | a shipped asset is missing, misnamed, the wrong size, or loaded by nothing | `tests/assets.test.ts` — manifest and disk agree in both directions, every sprite is authored at its drawn size and every background at the documented third, naming convention, an alpha channel where a sprite needs one, a file for every audio cue. Subjective quality stays a human judgement against the anchors in [ART_DIRECTION.md](ART_DIRECTION.md) | unit | Covered for the objective classes |
 | GQA-24 | Documentation | canonical docs no longer describe the code | `tests/docs-drift.test.ts` — every `npm run …` a doc names exists, every backticked repo path resolves, every quoted version constant matches its source, and every canonical doc `AGENTS.md` routes to is present. Prose staleness stays a human judgement | unit | Covered for the mechanical classes |
-| GQA-22 | Deployment | shipped config weakens a boundary | `tests/deployment.test.ts` (the `nginx.conf` header set, CSP without a script escape hatch, access logging still off, edge rate/body limits in nginx and the Traefik composes, unprivileged web base and port, no transpiler in the server stage); CI's `server-image` job (the image boots, answers `/health`, is not root, and carries no `tsx`/`esbuild`); nightly `dependency-audit` | unit + CI | Covered |
+| GQA-22 | Deployment | shipped config weakens a boundary | `tests/deployment.test.ts` (the `nginx.conf` header set, CSP without a script escape hatch, access logging still off, edge rate/body limits in nginx and the Traefik composes, unprivileged web base and port, static Rust binary on `scratch` under `65532:65532` with `--healthcheck`); CI's `server-image` job (the image boots, answers `/health` and `--healthcheck`, runs as uid `65532`, and contains no `/bin/sh`); nightly `dependency-audit` | unit + CI | Covered |
 | GQA-23 | Long session | resource growth over a long session | `e2e/perf-measure.spec.ts` (10 match cycles: heap, DOM nodes, listeners, and the product-owned counters from `__MEXE__.lifecycle()`), bounded in the gated `second-match` journey | measurement + E2E | Covered |
 
 Severity is kept separate from priority. S1 = crash, softlock, card loss,
@@ -157,8 +157,8 @@ primitive builders   tests/helpers/cards.ts        n(), j(), withHand()
 state fixtures       tests/helpers/scenarios.ts    gameState(), dealtMatch(), legalDraft()
         ↓
 canonical scenarios  tests/helpers/scenarios.ts    tableRearrangement(), oneCardFromWinning(),
-                     tests/server/manager.ts       finishedMatch(), invalid.*, testManager(),
-                                                   startedRoom()
+                     server/tests/server_unit.rs   finishedMatch(), invalid.*, test_manager(),
+                                                   started_room()
         ↓
 generated families   tests/helpers/generators.ts   randomDeal(), playedMatch(), validMeld(),
                      tests/helpers/property.ts     arbitraryCards(), corrupt.*, forAll()
@@ -193,10 +193,10 @@ Rules that keep this cheap:
 - **No DSL.** These are plain functions. The repo does not need, and will not
   grow, a fixture language.
 
-Server-side, `tests/server/manager.ts` is the equivalent: `testManager()`
-injects the four things a room test must control (clock, room code, reconnect
-token, deal seed) and `startedRoom()` returns a dealt room and its per-seat
-tokens. `tests/server/harness.ts` is the other end — a *real* server process
+Server-side, `server/tests/server_unit.rs` has `test_manager()` / `started_room()`:
+it injects the four things a room test must control (clock, room code, reconnect
+token, deal seed) and returns a dealt room and its per-seat
+tokens. `tests/server/harness.ts` is the other end — a *real* compiled `mexe-server` process
 driven by raw `ws` clients, used only where the wire itself is the subject.
 
 The scenario library is deliberately small and matches the `SCN-xx` catalogue in
@@ -258,7 +258,7 @@ as orders of magnitude, not deadlines — nothing in the repo asserts them.
 | `npm run test` | every unit/application/simulation/server test with coverage, the fast property budget and the golden replays | ~12s, ~1010 tests |
 | `npm run test:replay` | the five golden replays alone | < 1s |
 | `npm run simulate -- --seeds 1-200` | batch AI-vs-AI matches through the production dispatcher | ~11s |
-| `npm run lint` | ESLint over six trees + `tsc --noEmit` | ~4s |
+| `npm run lint` | ESLint + `tsc --noEmit` + `cargo clippy -D warnings` | ~4s |
 | `npm run test:property` | the same properties at the extended budget | ~9s, nightly |
 | `MEXE_SOAK=1 npx vitest run tests/server/session-soak.integration.test.ts` | the session soak at the long budget (8 room lifecycles instead of 2) | ~45s, nightly |
 | `npm run screenshot` | build + the browser journey/perf suite | minutes |
@@ -591,27 +591,22 @@ tree. Every suite in that list is pure: suites that scan the source or drive a
 socket cannot kill a mutant in `src/rules` and would be paid for once per
 mutant. Adding the four net suites left the runner's own cost unchanged (5.8s).
 
-#### `server/rooms.ts`: not a whole-file mutation target yet
+#### `server/src/rooms.rs`: not a whole-file Stryker target
 
-Deliberately out of scope, and not for lack of risk — it owns revision checks,
-seat authorization, reconnect eligibility and the hidden-view projection. The
-reasons are structural:
+Deliberately out of scope for JS/TS Stryker — `RoomManager` lives in the Rust
+crate (`server/src/rooms.rs`), while the pure domain/protocol rules it calls are
+locked to the Stryker-mutated TypeScript modules via `tests/rules-rust-parity.test.ts`:
 
-- It is a 970-line `RoomManager` class. The logic worth mutating lives in
-  methods reached through room lifecycle, not in pure module-level functions
-  (there are three, all trivial: `sameSettings`, `displayName`, `newSeat`).
-  Extracting seams purely to satisfy the tool would be a refactor of the
-  server's core for a diagnostic's convenience.
-- Most of what protects it — `index.integration.test.ts`, the party/queue
-  integration suites, `e2e-multiplayer` — drives a real socket, so it cannot
-  join the mutation runner. Mutating the file against a runner that excludes its
-  main evidence would report a flood of survivors that are artifacts of the
-  harness rather than real gaps.
+- Room lifecycle logic lives in `RoomManager` methods reached through multi-step
+  state transitions (`join`, `start_game`, `submit_turn`, `reconnect`, `sweep`).
+- What protects it — `server/tests/server_unit.rs` (including the 12,000-step
+  `lobby_soak`), `index.integration.test.ts`, the party/queue/discovery/hardening
+  wire suites, and `e2e-multiplayer` — covers both deterministic fake-clock transitions
+  and live sockets.
 
-Protected primarily by the server integration tests, the multiplayer E2E
-scenarios and `tests/server/rooms.test.ts`. Revisit during multiplayer
-hardening, when a seam that already exists for its own reasons can be mutated —
-not before.
+Protected primarily by `server/tests/server_unit.rs`, `tests/rules-rust-parity.test.ts`,
+the live wire integration suites (`tests/server/*.ts`), and the multiplayer E2E
+scenarios.
 
 ### Interpreting survivors
 
@@ -745,34 +740,30 @@ a defect.
 
 ## Server tests — `npm run test:server`
 
-`tests/server/` only: `rooms.test.ts` (room lifecycle, seat/ready/start, legal
-and rejected turns, double submit, reconnect, sweep), `timer.test.ts`
-(room-settings lock, the server turn clock on a fake clock, timeout behaviour,
-the Mexe bonus, DONE-vs-deadline, reconnect grace and the missed-turn limit),
-`connections.test.ts` (socket registry, flood guard, caps), `matchmaking.test.ts`
-and `queue.integration.test.ts` (`OM-*`), `public-rooms.test.ts` and
-`discovery.test.ts` (`OP-*`), `party.test.ts` / `party.integration.test.ts`
-(`OS-*`), `hardening.test.ts` (`OH-*`), `config.test.ts`, `log.test.ts`
-(redaction), and `index.integration.test.ts`, which spawns the real server
-process and drives raw `ws` clients — malformed and oversized frames, failed
-joins, connection caps, seat ownership, hand privacy in a real frame, and a
-clean session writing nothing to stderr.
+Two halves run together:
 
-`lobby-soak.test.ts` is the seeded counterpart to the named `LB-*` browser
-scenarios: a deterministic random walk of join/leave/ready/disconnect/
-reconnect/start/play/rematch against a real `RoomManager` (10 seeds x 1200
-steps), re-checking every room invariant after each step — seat uniqueness, the
-roster matching who actually joined, host authority on an occupied chair, a
-token never resolving to another seat, the lock following the match state, and
-the seat/player-index mapping inside a view (MULTIPLAYER.md §3f). A failure
-prints the step log and the seed replays it exactly.
+1. **In-process Rust unit & soak suites** (`cargo test --locked --manifest-path server/Cargo.toml`,
+   in `server/tests/server_unit.rs` and `server/src/*.rs`): room lifecycle, seat/ready/start,
+   legal and rejected turns, double submit, reconnect, sweep, server turn clocks on a fake
+   clock (Mexe bonus, DONE-vs-deadline, reconnect grace, missed-turn limit, Speed clocks),
+   connection registry and flood/cap budgets, matchmaking policy, config validation, redacting
+   logger canaries, crash-replay scrubbing, and `lobby_soak` (10 seeds × 1200 deterministic
+   random-walk steps against `RoomManager`, re-checking every room invariant after each step).
+2. **Differential parity & live WebSocket wire suites** (`tests/rules-rust-parity.test.ts` +
+   `tests/server/*.ts`): `rules-rust-parity.test.ts` locks UTF-16 `fnv1a`, Mulberry32 `SeededRng`,
+   `displayName`, `rules`, `protocol` and `timing` between TypeScript and Rust via
+   `server/examples/parity_oracle.rs`; `index.integration.test.ts`, `hardening.test.ts` (`OH-*`),
+   `listen.test.ts`, `party.integration.test.ts` (`OS-*`), `queue.integration.test.ts` (`OM-*`),
+   `discovery.test.ts` (`OD-*`), `public-rooms.test.ts` (`OP-*`) and
+   `session-soak.integration.test.ts` spawn the compiled `mexe-server` binary and drive raw `ws`
+   clients.
 
 These also run as part of `npm run test`.
 
 ## Lint — `npm run lint`
 
-ESLint over `src tests e2e e2e-cross e2e-multiplayer e2e-pwa server`, then
-`tsc --noEmit`.
+ESLint over `src tests e2e e2e-cross e2e-multiplayer e2e-pwa`, `tsc --noEmit`, and
+`cargo clippy --manifest-path server/Cargo.toml --all-targets -- -D warnings`.
 
 ## Browser suites (Playwright)
 
@@ -908,7 +899,8 @@ well as on demand, because "run it when you remember" is not a control.
   apply at this price. Still run it by hand before a rules or deal change lands.
 - `dependency-audit` runs in nightly: `npm audit` at `moderate` for runtime
   dependencies and `high` for dev tooling, plus `npm outdated` reported without
-  failing. Nightly rather than per-PR on purpose — a gate that fails for an
+  failing. `cargo-audit` does the same for `server/Cargo.lock` and fails on any
+  vulnerability. Nightly rather than per-PR on purpose — a gate that fails for an
   advisory published mid-review teaches reviewers to ignore it
   ([DEVELOPMENT.md](DEVELOPMENT.md#dependencies-and-bundle-cost)).
 - `npm run test:mutation` runs weekly in `.github/workflows/mutation.yml`,
@@ -1203,7 +1195,7 @@ Answer these in order; each one is already decided above.
 2. **Which level?** The cheapest one that fails when the behaviour breaks —
    [Choosing a level](#choosing-a-level).
 3. **Which scenario?** Look in `tests/helpers/scenarios.ts` (and
-   `tests/server/manager.ts` for rooms) before writing a state literal.
+   `server/tests/server_unit.rs` for rooms) before writing a state literal.
    **One case or every case?** If the claim is "for all deals/melds/actions",
    it is a property, not twenty copies of a unit test —
    [Property and fuzz testing](#property-and-fuzz-testing). If the claim is
@@ -1247,7 +1239,7 @@ conserved id set), not a snapshot of everything the call returned.
 | --- | --- | --- |
 | Domain | deadlines, race rule, Mexe bonus, personal clock + increment, Panic, Last Breath, Freeze, Time Debt, Rhythm (both folds), Adrenaline ramp, Tempo gain/spend, Heat/Overheat, presets | `tests/timing.test.ts`, `tests/turn-clock.test.ts` |
 | Wire | Speed presets, assist opt-outs, custom Time Attack bounds, protocol version | `tests/net/room-settings.test.ts`, `tests/viewToState.test.ts` |
-| Server | budget from the seat's own clock, charge + increment, flagged clock ends the match, Last Breath then borrow, panic once and active-seat-only, rematch resets clocks/panic/debt, Freeze credit | `tests/server/timer.test.ts` |
+| Server | budget from the seat's own clock, charge + increment, flagged clock ends the match, Last Breath then borrow, panic once and active-seat-only, rematch resets clocks/panic/debt, Freeze credit | `server/tests/server_unit.rs` |
 | Browser, single client | Blitz clock renders and times its own turn out; Last Breath is announced in a local match; a Tempo clock at zero ends the match; the Tempo HUD (Clock/Tempo/Heat + three powers); the setup difficulty row at four seats | `e2e/screenshot.spec.ts` (`blitz-clock`, `blitz-last-breath`, `tempo-clock-out`, `tempo-hud`, `setup-blitz`) |
 | Browser, multi client | two clients agree on both personal clocks; a double-pressed Panic lands once and is visible on the other seat | `e2e-multiplayer/multiplayer.spec.ts` (`time attack @race`) |
 | Regression | untimed local play and the Casual/Fast rooms behave exactly as before | the existing suites, unchanged |

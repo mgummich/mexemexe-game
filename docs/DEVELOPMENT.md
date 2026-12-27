@@ -39,7 +39,7 @@ Local play needs nothing else — no server, no network.
 ### The online server
 
 ```bash
-npm run server                       # tsx server/index.ts on :8787
+npm run server                       # cargo run (server/src/main.rs) on :8787
 PORT=9000 npm run server             # different port
 MEXE_ENV=production npm run server   # production checks on
 ```
@@ -79,9 +79,9 @@ so a capture does not have to click through the settings panel.
 | `npm run preview` | Serve `dist/` on :4173 |
 | `npm run server` | WebSocket server for online rooms |
 | `npm run replay run <file>` / `record <seed>` | Reproduce or capture a deterministic match — see below |
-| `npm run test` / `test:watch` / `test:server` | Vitest — see [TESTING.md](TESTING.md) |
+| `npm run test` / `test:watch` / `test:server` | Vitest + `cargo test` for the Rust server — see [TESTING.md](TESTING.md) |
 | `npm run test:property` / `test:replay` / `test:mutation` | Extended fuzz budget, the golden replays alone, mutation testing — see [TESTING.md](TESTING.md) |
-| `npm run lint` | ESLint + `tsc --noEmit` |
+| `npm run lint` | ESLint + `tsc --noEmit` + `cargo clippy -D warnings` |
 | `npm run screenshot` | Build + Playwright screenshot/perf suite |
 | `npm run verify` / `verify:multiplayer` / `verify:multiplayer:chromium` / `verify:cross` / `verify:pwa` / `verify:preview` | Verification gates — see [TESTING.md](TESTING.md) |
 | `npm run gen:cosmetics` | Regenerate procedural table/card-back/emote PNGs (deterministic) |
@@ -137,28 +137,21 @@ because something it now catches was found by hand at least once.
 
 ## Dependencies and bundle cost
 
-Two runtime dependencies. Each one is here for a reason that can be stated in a
+One client runtime dependency, and a standalone Rust crate (`server/Cargo.toml`) for the room server. Each runtime dependency is here for a reason that can be stated in a
 sentence, and the cost of each is measured rather than assumed
 ([PERFORMANCE.md](PERFORMANCE.md)):
 
 | Dependency | Why | Cost | What would replace it |
 |---|---|---|---|
 | `phaser` | the game renders a canvas scene graph with input, tweens, audio and asset loading; all of it is used | 347 kB gzip — 80 % of the shipped JS | nothing realistic: this *is* the presentation layer |
-| `ws` | the room server needs a WebSocket implementation; Node has none for servers | server-side only, never shipped to a browser | Node's built-in server WebSocket, if it ever stabilises |
+| `axum` + `hyper` + `tokio` (`server/Cargo.toml`) | async HTTP (`/health`, `/metrics`) and WebSocket transport in a single-threaded event loop, plus `serde`/`serde_json`, `getrandom` and Unicode NFC helpers | one ~2–4 MB stripped static musl binary; zero shipped to the browser | raw hyper/tungstenite if `axum`'s thin router ever proved unnecessary |
 
-Everything else is dev tooling (11 direct packages: Vite, Vitest, Playwright,
-ESLint, TypeScript, Stryker, `tsx`, and their types). The lockfile has 359
-packages; the only non-dev ones are `ws`, `phaser` and `eventemitter3` (Phaser's
-one transitive library). Some dev-only transitives (Babel, ESLint, ajv) exist at
-more than one version; none reach the bundle or the server image.
+Everything else in `package.json` is dev/test tooling (Vite, Vitest, Playwright,
+ESLint, TypeScript, Stryker, `tsx` for `scripts/replay.ts`, `ws` for the black-box wire test client, and their types). None reach the client bundle or the server image.
 
-**The server ships as a compiled bundle.** `npm run server` still runs
-`server/index.ts` through `tsx` for development, but the Dockerfile's
-`server-build` stage uses esbuild to emit one ESM file, and the runtime image
-copies only that file, `ws` and `package.json`. The deployed JS is therefore a
-build artefact rather than the reviewed source, which is why the build is one
-deterministic command and why `tests/deployment.test.ts` refuses a runtime stage
-that reintroduces a transpiler ([THREAT_MODEL.md](THREAT_MODEL.md) TM-17).
+**The server ships as a stripped static binary on `scratch`.** `npm run server` runs
+`server/src/main.rs` via Cargo for development, and the Dockerfile's
+`server-build` stage compiles a statically linked musl release binary (musl's default, verified free of any dynamic `INTERP` header) before copying only `mexe-server` and `package.json` into `FROM scratch AS server` under `USER 65532:65532`. No OS userland, shell, Node, npm, `tsx` or `esbuild` exists in the runtime container, and `tests/deployment.test.ts` guards that boundary ([THREAT_MODEL.md](THREAT_MODEL.md) TM-16/TM-17).
 
 ### Rules
 
@@ -171,7 +164,8 @@ that reintroduces a transpiler ([THREAT_MODEL.md](THREAT_MODEL.md) TM-17).
   workflow: a resolved tree is part of what is being tested.
 - **Advisories are checked nightly**, not per PR (`.github/workflows/nightly.yml`,
   `dependency-audit`): runtime dependencies at `--audit-level=moderate`, dev
-  tooling at `high`, and `npm outdated` reported without failing. A gate that
+  tooling at `high`, and `npm outdated` reported without failing; `cargo-audit`
+  fails on any vulnerability in `server/Cargo.lock`. A gate that
   fails for reasons unrelated to the diff in front of a reviewer gets ignored.
 - **Updates land as their own change**, with the gates the dependency affects —
   a Vite bump runs the build and the browser suites, a Vitest bump runs the unit
@@ -278,6 +272,6 @@ stay in one place.
 | Server refuses to start | Invalid env value — it names the variable and exits rather than silently defaulting. See [OPERATIONS.md](OPERATIONS.md). |
 | A deal is not reproducible | Pass `?seed=`. Without it the seed comes from the clock; it is recorded in state and in the play log. |
 | The docs build fails in CI but not locally | `mkdocs build --strict` treats warnings as errors. Run it with `--strict` locally too. |
-| `tests/server` times out on the two baseline tests (`OH-34/OH-35`, the session soak) | A leftover `tsx server/index.ts` is holding :8787 — often from running the server by hand, since `npx` children outlive the shell wrapper. `ps aux \| grep "tsx server/index.ts"`, kill it, re-run. The failure looks like starvation, not a port conflict, which is why it reads as a regression in whatever you were changing. |
+| `tests/server` times out on the two baseline tests (`OH-34/OH-35`, the session soak) | A leftover `mexe-server` process is holding :8787 — often from running the server by hand. `ps aux \| grep mexe-server`, kill it, re-run. The failure looks like starvation, not a port conflict, which is why it reads as a regression in whatever you were changing. |
 | An `@perf` fps floor fails locally | Something else is using the machine — most often a second Playwright suite. The floors assume an idle machine and already take the best of three windows; the failure prints all three, and interference moves one while a real regression moves all ([TESTING.md](TESTING.md) §Flake policy). |
 | `git status` is full of modified PNGs after a verify run | Expected: the screenshot suite writes into `docs/screenshots/`. Consecutive runs are byte-identical, so this is staleness in the committed set, not a visual change. Revert them unless you meant to refresh. |

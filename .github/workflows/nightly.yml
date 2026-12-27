@@ -20,21 +20,26 @@ jobs:
     # same properties at the extended iteration count (MEXE_FUZZ=extended), which is the part that
     # only ever ran when somebody remembered to. Measured ~9s locally, so the timeout is slack for
     # a cold shared runner rather than a real bound.
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
       - uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: npm
       - run: npm ci
+      - run: cargo build --release --locked --manifest-path server/Cargo.toml --bin mexe-server
       # No browser install: both suites are pure node.
       - run: npm run test:property
       - run: npm run test:replay
       # Same soak the PR path runs at two room lifecycles, here at eight (~45s): long-session
       # drift in the socket/seat bookkeeping needs the repeats, and the repeats need the wall
       # clock this job has and a PR does not.
-      - run: MEXE_SOAK=1 npx vitest run tests/server/session-soak.integration.test.ts
+      - run: MEXE_SOAK=1 MEXE_SERVER_BIN=server/target/release/mexe-server npx vitest run tests/server/session-soak.integration.test.ts
 
   perf-trend:
     name: Performance trend
@@ -101,6 +106,18 @@ jobs:
         run: npm audit --audit-level=high
       - name: Report anything outdated (never fails the job)
         run: npm outdated || true
+
+  cargo-audit:
+    name: Rust dependency advisories
+    runs-on: ubuntu-latest
+    # Every crate in the lockfile is compiled into the served binary, so any vulnerability fails.
+    # Its own job because the tool is compiled from source, which outlasts the npm job's budget.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo install cargo-audit --locked
+      - run: cargo audit --file server/Cargo.lock
 
   flake-detection:
     name: WebKit touch flake detection
@@ -226,11 +243,16 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
       - uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: npm
       - run: npm ci
+      - run: cargo build --release --locked --manifest-path server/Cargo.toml --bin mexe-server
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run test:multiplayer -- --shard=${{ matrix.shard }}/6 --workers=1
       # Staged into one directory so upload-artifact roots every shard's artifact at the same
@@ -311,11 +333,16 @@ jobs:
         shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
       - uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: npm
       - run: npm ci
+      - run: cargo build --release --locked --manifest-path server/Cargo.toml --bin mexe-server
       - run: npx playwright install --with-deps chromium
       - run: npm run build
       # Chromium only, and therefore the suite rather than `verify:multiplayer`: this job exists

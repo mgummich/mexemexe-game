@@ -18,6 +18,8 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PKG = path.join(root, 'package.json');
 const LOCK = path.join(root, 'package-lock.json');
+const CARGO_TOML = path.join(root, 'server/Cargo.toml');
+const CARGO_LOCK = path.join(root, 'server/Cargo.lock');
 const LOG = path.join(root, 'CHANGELOG.md');
 
 /** `1.6.0` + `minor` -> `1.7.0`. An explicit `X.Y.Z` passes through. */
@@ -315,7 +317,18 @@ function main(argv) {
   if (lock.packages?.['']) lock.packages[''].version = version;
   fs.writeFileSync(LOCK, JSON.stringify(lock, null, 2) + '\n');
 
-  git('add', 'package.json', 'package-lock.json', 'CHANGELOG.md');
+  const cargoToml = fs.readFileSync(CARGO_TOML, 'utf8').replace(
+    /^(name = "mexe-server"\nversion = ")[^"]+(")/m,
+    `$1${version}$2`,
+  );
+  fs.writeFileSync(CARGO_TOML, cargoToml);
+  const cargoLock = fs.readFileSync(CARGO_LOCK, 'utf8').replace(
+    /(name = "mexe-server"\nversion = ")[^"]+(")/,
+    `$1${version}$2`,
+  );
+  fs.writeFileSync(CARGO_LOCK, cargoLock);
+
+  git('add', 'package.json', 'package-lock.json', 'server/Cargo.toml', 'server/Cargo.lock', 'CHANGELOG.md');
   git('commit', '-m', `chore(release): ${tag}`);
   git('tag', '-a', tag, '-m', `${tag}\n\n${extractNotes(changelog, version)}`);
 

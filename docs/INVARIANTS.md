@@ -49,19 +49,19 @@ only — the regression risk during Phase 3/4 extraction).
 | INV-S1 | Draft state and committed state are distinct structures. The draft is never serialized, never persisted and never sent until FEITO. | structure (separate types/modules) + test — `tests/draft.test.ts` | SCN-05, SCN-09, SCN-21 |
 | INV-S2 | Every mutable state domain has exactly one owner, listed in [ARCHITECTURE.md](ARCHITECTURE.md#state-ownership-and-mutation-rules). No second writer. | type system for committed `GameState`/`DraftState` (readonly, guarded by `tests/boundaries.test.ts`); convention elsewhere (ARCH-005 resolved) | SCN-14, SCN-22 |
 | INV-S3 | Derived values are recomputed, never stored as a second authority — joker assignments, helper flags, `turnMsLeft`, invalid-meld reasons. | convention + test — `tests/net/room-settings.test.ts` keeps the ticking clock out of the state digest | SCN-26 |
-| INV-S4 | A finished game cannot silently continue: `phase: 'finished'` and `winnerId` are set together, and no turn is applied afterwards. | test — `rules`, `tests/actions.test.ts` (local actions refuse with `reason.notYourTurn`), `tests/server/timer.test.ts` (post-finish clock) | SCN-07, SCN-25 |
+| INV-S4 | A finished game cannot silently continue: `phase: 'finished'` and `winnerId` are set together, and no turn is applied afterwards. | test — `rules`, `tests/actions.test.ts` (local actions refuse with `reason.notYourTurn`), `server/tests/server_unit.rs` (post-finish clock) | SCN-07, SCN-25 |
 | INV-S7 | Committed local state changes only through a validated application action. Every local actor — human, AI, tutorial opponent, `window.__MEXE__` — goes through `LocalMatch.dispatch` → `GameStore.dispatch`; nothing else calls a `src/rules` transition. A refused action leaves the state untouched and announces nothing. | test — `tests/actions.test.ts`, `tests/match.test.ts` | SCN-07, SCN-14 |
 | INV-S8 | Applying an action never requires a process-global event bus. `GameStore` imports none; a match announces its facts to listeners attached to that instance, so a finished match cannot reach the next one. | test — `tests/actions.test.ts` (no bus import), `tests/match.test.ts` (per-instance listeners) | SCN-07, SCN-14 |
-| INV-S5 | Turn ownership is explicit: locally `activePlayerIndex`; online the server's `activeSeat`, mapped through `matchSeats` so a lobby seat gap never shifts a player. | test — `tests/server/rooms.test.ts`, `lobby-soak` (seat/player-index mapping every step) | SCN-22, SCN-26 |
+| INV-S5 | Turn ownership is explicit: locally `activePlayerIndex`; online the server's `activeSeat`, mapped through `matchSeats` so a lobby seat gap never shifts a player. | test — `server/tests/server_unit.rs` (rooms + `lobby_soak` seat/player-index mapping every step) | SCN-22, SCN-26 |
 | INV-S6 | Valid committed state round-trips through `serializeGameState`/`deserializeGameState` at `GAME_STATE_VERSION`. | test — `tests/rules.test.ts`, `tests/property/serialization.property.test.ts` (round-trip and named-corruption refusal over generated states) | SCN-35 |
 
 ### Randomness — owner: `src/rules/rng` + the state's seed
 
 | ID | Invariant | Enforced by | Scenarios |
 |---|---|---|---|
-| INV-R1 | All gameplay randomness comes from the state's seeded stream. No `Math.random`, `Date.now` or wall clock in `rules`, `mexe-mode`, `game-state`, `table` or the wire contract. | test — `tests/boundaries.test.ts` scans those folders | SCN-02 |
+| INV-R1 | All gameplay randomness comes from the state's seeded stream, except a live online deal (INV-R3). No `Math.random`, `Date.now` or wall clock in `rules`, `mexe-mode`, `game-state`, `table` or the wire contract. | test — `tests/boundaries.test.ts` scans those folders | SCN-02 |
 | INV-R2 | Same initial state + same seed + same action sequence ⇒ identical result, including AI decisions. | test — `probes` determinism, `tests/ai.test.ts` determinism, `tests/property/state.property.test.ts` (same state + action twice), the golden replay corpus | SCN-02, SCN-16 |
-| INV-R3 | Online, the server picks the deal seed (`RoomManager.genSeed`). No client input reaches it. | structure — the seed is generated inside `startGame`; no protocol message carries one | SCN-20 |
+| INV-R3 | Online, the server shuffles a live deal from the OS CSPRNG, so no seed reproduces it. No client input reaches it. | test — `server/tests/server_unit.rs` (`a_production_deal_cannot_be_rebuilt_from_a_seed`); structure — no protocol message carries a seed | SCN-20 |
 | INV-R4 | Non-gameplay randomness (reconnect jitter, sfx detune, the cosmetic AI emote roll) never changes a game outcome. | convention — documented exception, see ARCH-017 | — |
 
 ### AI — owner: `src/ai` behind `AiPlayer`
@@ -76,25 +76,25 @@ only — the regression risk during Phase 3/4 extraction).
 | INV-A6 | Deciding never writes to the state it decides about: the observation is a frozen copy, and the draft an engine builds lives in a `DraftEditor` until `LocalMatch` dispatches it. | test — `tests/ai.test.ts` no-mutation cases, `tests/property/ai.property.test.ts` over generated states | SCN-14, SCN-16 |
 | INV-A7 | Explainability is observational. An engine records what its search did (`DecisionTrace`) and `createAi` attaches the reason class on the way out; nothing in a decision, search or rule reads either back. The trace describes the AI's *own* work (what it rearranged, how many candidates it weighed, the chosen draft's features), which debug and balance tooling may read freely; it is derived from the seat's `AiObservation`, so it can no more name an opponent's card or the pile's order than the decision itself could (INV-A2). Only `reason.key` is ever shown to a player. | test — `tests/ai.test.ts` explainability cases (engines return no reason of their own; the attached reason is a pure function of the decision) | SCN-14 |
 
-### Multiplayer — owner: `server/rooms.ts` (`RoomManager`) + `src/net/protocol.ts`
+### Multiplayer — owner: `server/src/rooms.rs` (`RoomManager`) + `src/net/protocol.ts` (`server/src/protocol.rs`)
 
 | ID | Invariant | Enforced by | Scenarios |
 |---|---|---|---|
-| INV-N1 | The server owns authoritative room and match state. Clients submit intents and render what they are given; no client advances `rev` or decides legality. | structure + test — `tests/server/*`, `verify:multiplayer` state-hash agreement | SCN-20, SCN-21, SCN-40 |
+| INV-N1 | The server owns authoritative room and match state. Clients submit intents and render what they are given; no client advances `rev` or decides legality. | structure + test — `server/tests/server_unit.rs`, `tests/server/*`, `verify:multiplayer` state-hash agreement | SCN-20, SCN-21, SCN-40 |
 | INV-N2 | Opponent hand identities are never transmitted. `buildView` sends own hand + opponent counts only. | test — OH-26, `tests/server/index.integration.test.ts` (privacy in a real frame), `e2e-multiplayer` hand-privacy probe | SCN-23, SCN-36 |
-| INV-N3 | A stale action is rejected, not applied: `submitTurn` refuses `rev !== room.rev` with `reason.staleRevision`. | test — `tests/server/rooms.test.ts` double submit | SCN-21 |
-| INV-N4 | Seat ownership is unambiguous: one seat per token, one token per seat, for the room's lifetime. | test — `tests/server/rooms.test.ts`, `lobby-soak` (a token never resolves to another seat) | SCN-19, SCN-22, SCN-24, SCN-36, SCN-37 |
-| INV-N5 | Reconnect returns the token's own seat or fails (`invalid_token`). It can never take another player's seat. | test — `tests/server/reconnect.test.ts`, `tests/net/reconnect.test.ts`, LB reload/second-tab | SCN-24 |
-| INV-N6 | A rematch starts from clean per-match state: state, `rev`, `matchId`, `matchSeats`, timer fields, ready bits and the Mexe-bonus guard are all reset in `recycleForRematch`. | test — `tests/server/rooms.test.ts`, OS-01..OS-16/OS-35 | SCN-25, SCN-38 |
-| INV-N7 | The turn timer is server-owned. Clients render `turnMsLeft` and never decide expiry; the running clock is excluded from the state digest. | test — `tests/server/timer.test.ts` (fake clock), `tests/net/room-settings.test.ts` | SCN-26, SCN-39 |
-| INV-N8 | Client and server share one protocol module and one `PROTOCOL_VERSION`; every inbound frame is validated at the wire boundary before it reaches room logic, and every server frame is validated by `parseServerMessage` before the transport or a listener acts on it. | type + test — `server/` imports `src/net/protocol`; `tests/net/parse-client-message.test.ts` (each type's refusal and every wire limit from both sides), `tests/net/parse-server-message.test.ts`, `tests/server/hardening.test.ts`, `index.integration.test.ts` malformed/oversized frames | SCN-28 |
+| INV-N3 | A stale action is rejected, not applied: `submitTurn` refuses `rev !== room.rev` with `reason.staleRevision`. | test — `server/tests/server_unit.rs` double submit | SCN-21 |
+| INV-N4 | Seat ownership is unambiguous: one seat per token, one token per seat, for the room's lifetime. | test — `server/tests/server_unit.rs` (rooms + `lobby_soak`, a token never resolves to another seat) | SCN-19, SCN-22, SCN-24, SCN-36, SCN-37 |
+| INV-N5 | Reconnect returns the token's own seat or fails (`invalid_token`). It can never take another player's seat. | test — `server/tests/server_unit.rs` reconnect suite, `tests/net/reconnect.test.ts`, LB reload/second-tab | SCN-24 |
+| INV-N6 | A rematch starts from clean per-match state: state, `rev`, `matchId`, `matchSeats`, timer fields, ready bits and the Mexe-bonus guard are all reset in `recycleForRematch`. | test — `server/tests/server_unit.rs`, OS-01..OS-16/OS-35 | SCN-25, SCN-38 |
+| INV-N7 | The turn timer is server-owned. Clients render `turnMsLeft` and never decide expiry; the running clock is excluded from the state digest. | test — `server/tests/server_unit.rs` (fake clock), `tests/net/room-settings.test.ts` | SCN-26, SCN-39 |
+| INV-N8 | Client and server share one protocol contract and one `PROTOCOL_VERSION`; every inbound frame is validated at the wire boundary before it reaches room logic, and every server frame is validated by `parseServerMessage` before the transport or a listener acts on it. | test — `tests/rules-rust-parity.test.ts` locks `server/src/protocol.rs` to `src/net/protocol.ts`; `tests/net/parse-client-message.test.ts`, `tests/net/parse-server-message.test.ts`, `tests/server/hardening.test.ts`, `index.integration.test.ts` malformed/oversized frames | SCN-28 |
 | INV-N9 | The boundary is checked in both directions: a `GameView` whose `activeSeat` resolves to no player is refused, never projected. `applySync` applies nothing and the client resyncs; the last good state stands. The state digest cannot catch this class — both sides hash the same field (MULTIPLAYER.md §5a). | test — `tests/viewToState.test.ts`, `tests/online-session.test.ts` out-of-range seat cases | SCN-21, SCN-23 |
 
-### Lifecycle — owner: each scene, `NetClient`, `server/index.ts`
+### Lifecycle — owner: each scene, `NetClient`, `server/src/main.rs`
 
 | ID | Invariant | Enforced by | Scenarios |
 |---|---|---|---|
-| INV-L1 | Everything a lifecycle acquires is released when it ends — subscriptions, timers, sockets, DOM nodes, audio. | convention — every scene's `events.once('shutdown', …)`, `server/index.ts:shutdown` (see ARCH-007, ARCH-018) | SCN-29 |
+| INV-L1 | Everything a lifecycle acquires is released when it ends — subscriptions, timers, sockets, DOM nodes, audio. | convention — every scene's `events.once('shutdown', …)`, `server/src/main.rs:shutdown` (see ARCH-007, ARCH-018) | SCN-29 |
 | INV-L2 | A stale callback cannot mutate a new match: async continuations re-check that the scene is alive and that the store/match identity is unchanged. | convention — `sceneGone` + store-identity guards in `GameScene`, `matchId`/`matchSeq` on the server | SCN-15, SCN-29 |
 | INV-L3 | Resume and reconnect restore from authority, not from local assumptions: the client requests a resync and replaces its state wholesale. | test — `e2e-multiplayer` explicit resync round-trip, `tests/net/reconnect.test.ts` | SCN-24 |
 
@@ -120,7 +120,7 @@ only — the regression risk during Phase 3/4 extraction).
 | ID | Invariant | Enforced by | Scenarios |
 |---|---|---|---|
 | INV-D1 | Each canonical doc has one owner and one subject; no topic has two sources of truth (`AGENTS.md` routing table). | convention | — |
-| INV-D2 | A protocol change lands on client and server together, bumping `PROTOCOL_VERSION`. | test — `tests/viewToState.test.ts` pins the version; server shares the module | SCN-28 |
+| INV-D2 | A protocol change lands on client and server together, bumping `PROTOCOL_VERSION`. | test — `tests/viewToState.test.ts` pins the version; `tests/rules-rust-parity.test.ts` locks `server/src/protocol.rs` to `src/net/protocol.ts` | SCN-28 |
 | INV-D3 | Planned work is labelled as planned. Documented behaviour is implemented behaviour. | convention (see `WORKFLOW.md` §13, ARCH-020) | — |
 
 ## Canonical scenarios
@@ -135,7 +135,7 @@ Fixture vocabulary: `n(suit, rank, deckId)` and `j(deckId, k)` from
 `tableRearrangement`, `oneCardFromWinning`, `finishedMatch`, `legalDraft`,
 `seedWithTriple`, `invalid.*`) from `tests/helpers/scenarios.ts`;
 `expectCardConservation` from `tests/helpers/invariants.ts`;
-`tests/server/manager.ts` for a `RoomManager` with injected clock, codes, tokens
+`server/tests/server_unit.rs` (`test_manager` / `started_room`) for a `RoomManager` with injected clock, codes, tokens
 and seed, plus a started room; `tests/server/harness.ts` for the real server
 process on raw sockets; `e2e-multiplayer/harness.ts` for real browser clients.
 Where a scenario is a *family* rather than one state, `tests/helpers/generators.ts`
@@ -166,7 +166,7 @@ The layering and the rules that keep it cheap are
 | SCN-11 | Attempted card disappearance. Draft drops a committed table card → refused with `cardMissing`. | G1, G3, G9 | `tests/rules.test.ts` `canConfirmTurn` |
 | SCN-12 | Cards move between melds. Every card of one meld merged into another → conservation and table legality hold. | G1, G2, U2 | `tests/draft.test.ts` conservation case |
 | SCN-13 | Dense table. 10+ melds, 20-card hand → validation and an AI decision complete inside budget. | A4, G1 | `tests/probes.test.ts` crowded table, `tests/ai.test.ts` hardening |
-| SCN-21 | Foreign / placeholder card smuggled into a draft → rejected (locally by `canConfirmTurn`, online by the server before `rev` moves). | G9, N1, N3, S1 | `tests/viewToState.test.ts` placeholder case, `tests/server/rooms.test.ts` |
+| SCN-21 | Foreign / placeholder card smuggled into a draft → rejected (locally by `canConfirmTurn`, online by the server before `rev` moves). | G9, N1, N3, S1 | `tests/viewToState.test.ts` placeholder case, `server/tests/server_unit.rs` |
 
 ### AI
 
@@ -182,23 +182,23 @@ The layering and the rules that keep it cheap are
 
 | ID | Purpose / setup → action → expectation | Invariants | Where it lives |
 |---|---|---|---|
-| SCN-19 | Create → join → ready → start. Host creates, second player joins by code, both ready, host starts → both hold a dealt view of the same match. | N1, N4, S5 | `tests/server/rooms.test.ts`, `e2e-multiplayer/multiplayer.spec.ts` |
-| SCN-20 | Legal online turn. Client submits at current `rev` → server validates with the same `canConfirmTurn`, `rev++`, redacted views broadcast, hashes agree. | G1, N1, R3 | `tests/server/rooms.test.ts`, multiplayer state-hash assertion |
-| SCN-22 | Seat-gap room. Seats 0, 2, 3 occupied → dealt without compacting; turn rotation and scores stay keyed on the stable chair. | S5, N4 | `tests/server/lobby-soak.test.ts`, LB seat-gap evidence |
+| SCN-19 | Create → join → ready → start. Host creates, second player joins by code, both ready, host starts → both hold a dealt view of the same match. | N1, N4, S5 | `server/tests/server_unit.rs`, `e2e-multiplayer/multiplayer.spec.ts` |
+| SCN-20 | Legal online turn. Client submits at current `rev` → server validates with the same `canConfirmTurn`, `rev++`, redacted views broadcast, hashes agree. | G1, N1, R3 | `server/tests/server_unit.rs`, `tests/rules-rust-parity.test.ts`, multiplayer state-hash assertion |
+| SCN-22 | Seat-gap room. Seats 0, 2, 3 occupied → dealt without compacting; turn rotation and scores stay keyed on the stable chair. | S5, N4 | `server/tests/server_unit.rs` (`lobby_soak`), LB seat-gap evidence |
 | SCN-23 | Hand privacy. Opponent's frame, view payload and `window.__MEXE__.state()` inspected → opponent hands are counts only. | N2, U3 | OH-26, `tests/server/index.integration.test.ts`, `e2e-multiplayer` privacy probe |
-| SCN-24 | Disconnect → reconnect. Socket drops mid-match → seat held for the grace window → reconnect with the stored token → same seat, fresh authoritative state; another player's token never resolves here. | N4, N5, L3, S3 | `tests/server/reconnect.test.ts`, `tests/net/reconnect.test.ts`, LB reload |
-| SCN-25 | Rematch on the same code. Match finishes, room recycled → clean state, `rev` 0, new `matchId`, ready bits cleared, score history retained. | N6, S4 | `tests/server/rooms.test.ts`, OS-01..OS-16/OS-35 |
-| SCN-26 | Turn timeout. Timer room, active seat idles past the deadline on a fake clock → server expires the turn, advances authoritatively; clients only rendered the countdown. | N7, S5 | `tests/server/timer.test.ts`, multiplayer timer test |
-| SCN-27 | Host departure. Host leaves in the lobby → host role moves to an occupied seat, room stays usable. | N4, S2 | `tests/server/lobby-soak.test.ts` host-authority invariant |
+| SCN-24 | Disconnect → reconnect. Socket drops mid-match → seat held for the grace window → reconnect with the stored token → same seat, fresh authoritative state; another player's token never resolves here. | N4, N5, L3, S3 | `server/tests/server_unit.rs`, `tests/net/reconnect.test.ts`, LB reload |
+| SCN-25 | Rematch on the same code. Match finishes, room recycled → clean state, `rev` 0, new `matchId`, ready bits cleared, score history retained. | N6, S4 | `server/tests/server_unit.rs`, OS-01..OS-16/OS-35 |
+| SCN-26 | Turn timeout. Timer room, active seat idles past the deadline on a fake clock → server expires the turn, advances authoritatively; clients only rendered the countdown. | N7, S5 | `server/tests/server_unit.rs`, multiplayer timer test |
+| SCN-27 | Host departure. Host leaves in the lobby → host role moves to an occupied seat, room stays usable. | N4, S2 | `server/tests/server_unit.rs` (`lobby_soak`) host-authority invariant |
 | SCN-28 | Hostile frame. Malformed, oversized or wrong-version message → rejected at the wire boundary, no room state touched, nothing written to stderr. | N8, D2 | `tests/server/hardening.test.ts`, `index.integration.test.ts` |
-| SCN-33 | 2/3/4-player rotation. Rooms of each size play a full lap → every seat gets exactly one turn per lap in seat order. | S5, N1 | `e2e-multiplayer` 3P/4P test, `tests/server/rooms.test.ts` |
-| SCN-36 | Room discovery. A room is private at creation, the host lists it, another player finds it in the browser and joins from the card or the invite link → only the bounded listing projection ever crosses the wire, never a room snapshot or a room the caller has not joined. | N2, N4 | `tests/server/discovery.test.ts` (OD-\*), `e2e-multiplayer` OD-03/OD-07/OD-13/OD-30 |
-| SCN-37 | Casual matchmaking. Players queue for 2/3/4/any → oldest-first groups form, each player is assigned exactly one seat, a repeated join is answered with the entry it already has and a cancel that lost to a committed match is told `matched`. | N4, S5 | `tests/server/matchmaking.test.ts`, `tests/server/queue.integration.test.ts` (OM-\*), `e2e-multiplayer` OM-07..OM-17 |
-| SCN-38 | Party session across matches. Wins, rematch votes, bounded history and the activity feed survive a recycle; reactions are a closed id set, per-seat cooldown, relayed by the server's own value. | N6, S2 | `tests/server/party.test.ts`, `tests/server/party.integration.test.ts` (OS-\*), `e2e-multiplayer` party specs |
-| SCN-39 | Absent seat, to the end. A seat gone past the room's grace has its turns played for it, and the `missedTurnLimit`-th consecutive miss ends the match and closes the room, notifying every attached socket. | N7, S4, L3 | `tests/server/timer.test.ts`, `tests/server/rooms.test.ts` sweep, `tests/online-session.test.ts` timeout policy |
+| SCN-33 | 2/3/4-player rotation. Rooms of each size play a full lap → every seat gets exactly one turn per lap in seat order. | S5, N1 | `e2e-multiplayer` 3P/4P test, `server/tests/server_unit.rs` |
+| SCN-36 | Room discovery. A room is private at creation, the host lists it, another player finds it in the browser and joins from the card or the invite link → only the bounded listing projection ever crosses the wire, never a room snapshot or a room the caller has not joined. | N2, N4 | `server/tests/server_unit.rs`, `tests/server/discovery.test.ts` (OD-\*), `e2e-multiplayer` OD-03/OD-07/OD-13/OD-30 |
+| SCN-37 | Casual matchmaking. Players queue for 2/3/4/any → oldest-first groups form, each player is assigned exactly one seat, a repeated join is answered with the entry it already has and a cancel that lost to a committed match is told `matched`. | N4, S5 | `server/tests/server_unit.rs`, `tests/server/queue.integration.test.ts` (OM-\*), `e2e-multiplayer` OM-07..OM-17 |
+| SCN-38 | Party session across matches. Wins, rematch votes, bounded history and the activity feed survive a recycle; reactions are a closed id set, per-seat cooldown, relayed by the server's own value. | N6, S2 | `server/tests/server_unit.rs`, `tests/server/party.integration.test.ts` (OS-\*), `e2e-multiplayer` party specs |
+| SCN-39 | Absent seat, to the end. A seat gone past the room's grace has its turns played for it, and the `missedTurnLimit`-th consecutive miss ends the match and closes the room, notifying every attached socket. | N7, S4, L3 | `server/tests/server_unit.rs`, `tests/online-session.test.ts` timeout policy |
 | SCN-40 | Budgets under load. Room creation, `list_rooms`, `resync` and matchmaking requests are each refused (or, for `resync`, dropped) at their own budget, and a reaction past its per-seat cooldown is dropped silently — in every case the room model and every other client stay untouched. | N1, D2 | `tests/server/hardening.test.ts` (OH-\*), `tests/server/discovery.test.ts` list budget, `tests/server/queue.integration.test.ts` budget |
 | SCN-41 | Adverse delivery. One client's incoming frames are delayed, duplicated, re-delivered stale or dropped on a real socket → the board converges on the server's revision, a duplicate changes nothing, a stale frame is ignored, and a withheld answer to the client's own move is recovered by the pending timeout. | N1, N3, L3 | `e2e-multiplayer/multiplayer.spec.ts` CH-01..CH-05 |
-| SCN-42 | Repeated lifecycle. The same room is created, played out, rematched, has a seat dropped and reclaimed mid-match, and is left — over and over on one server process → every cycle ends with no rooms and no connections held, the lifecycle counters match the cycles exactly, and the heap does not climb with the repeats. | N1, N4, L3 | `tests/server/session-soak.integration.test.ts` (nightly at `MEXE_SOAK=1`), `tests/server/lobby-soak.test.ts` |
+| SCN-42 | Repeated lifecycle. The same room is created, played out, rematched, has a seat dropped and reclaimed mid-match, and is left — over and over on one server process → every cycle ends with no rooms and no connections held, the lifecycle counters match the cycles exactly, and the heap does not climb with the repeats. | N1, N4, L3 | `tests/server/session-soak.integration.test.ts` (nightly at `MEXE_SOAK=1`), `server/tests/server_unit.rs` (`lobby_soak`) |
 | SCN-43 | Background and back. An online client is hidden and shown again (the iOS suspend/resume the OS performs on its own) → the session resumes on the socket it already holds, the seat, host and ready bit are what they were, and no second socket or second membership appears. | N4, L3 | `e2e-multiplayer/ios-lobby.spec.ts` LB-48 (WebKit, iPhone viewport), `tests/lifecycle.test.ts`, `tests/net/reconnect.test.ts` OR-22 |
 
 ### Persistence and recovery

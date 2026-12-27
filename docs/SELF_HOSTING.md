@@ -25,8 +25,8 @@ Open http://localhost:8080 — done. Two containers come up:
 | `mexe`        | `web`        | 8080  | nginx serving the built static game  |
 | `mexe-server` | `server`     | 8787  | WebSocket server for the online alpha |
 
-Both are built from the same `Dockerfile` via build targets, sharing one
-`npm ci` layer.
+Both are built from the same `Dockerfile` via independent build targets (`web` on
+unprivileged nginx, `server` as a static Rust binary on `scratch`).
 
 - Change a port by editing `ports` in `docker-compose.yml` (e.g. `"3000:8080"`).
 - Update: `git pull && docker compose up -d --build`.

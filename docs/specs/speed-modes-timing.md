@@ -13,7 +13,7 @@ no change to untimed MexeMexe.
 
 | Concern | Owner today | Reusable for Speed Modes |
 |---|---|---|
-| Online per-turn clock | `server/rooms.ts` (`turnStartedAt`, `turnBudgetMs`, `startTurnClock`, `msLeft`) | yes — this is the authority model to extend |
+| Online per-turn clock | `server/src/rooms.rs` (`turn_started_at`, `turn_budget_ms`, `start_turn_clock`, `ms_left`) | yes — this is the authority model to extend |
 | Turn budget config | `RoomSettings` + `TIMER_PRESETS` (`src/net/protocol.ts`), bounds in `CUSTOM_BOUNDS` | yes — Speed rulesets extend this shape |
 | Deadline on the wire | `PlayerView.turnMsLeft` (remaining ms, not an absolute timestamp) | yes |
 | Client projection | `GameScene.turnDeadlineAt` + `turnClockReadout` (`src/ui/turn-clock.ts`, pure) | yes |
@@ -30,7 +30,7 @@ clock, not a new subsystem next to it.
 ## Timing ownership
 
 ```text
-online   → server/rooms.ts owns every competitive deadline (unchanged rule)
+online   → server/src/rooms.rs owns every competitive deadline (unchanged rule)
 local    → LocalMatch owns the deadline, advanced by a `now` the scene injects
 domain   → src/game-state/timing.ts: pure functions both callers use
 client   → presentation only; never decides a timeout
@@ -231,7 +231,7 @@ settings panel's Game section, because at four seats the setup panel has exactly
 ## Time Attack (Phases 9–12)
 
 Server-owned, protocol v11. `RoomSettings` carries `startClockMs`/`incrementMs`, `GameView`
-carries `clocksMs` and `panicLeft` per player index, and `server/speed-rules.ts` holds the policy
+carries `clocksMs` and `panicLeft` per player index, and `server/src/timing.rs` holds the policy
 (which budget a turn gets, what a turn costs the seat that took it, what the room grants) so
 `RoomManager` keeps owning rooms rather than arithmetic.
 

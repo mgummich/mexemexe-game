@@ -1,5 +1,5 @@
 import { type Browser, type Page, type TestInfo } from '@playwright/test';
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -83,9 +83,25 @@ async function waitForHealth(url: string, timeoutMs = 15_000): Promise<void> {
   throw new Error(`server health check timed out: ${url} (last: ${last})`);
 }
 
+let cachedServerBin: string | null = null;
+
+export function ensureServerBinary(): string {
+  if (process.env.MEXE_SERVER_BIN) return process.env.MEXE_SERVER_BIN;
+  if (cachedServerBin && fs.existsSync(cachedServerBin)) return cachedServerBin;
+  const ext = process.platform === 'win32' ? '.exe' : '';
+  const releaseBin = path.join(process.cwd(), 'server', 'target', 'release', `mexe-server${ext}`);
+  execFileSync(
+    'cargo',
+    ['build', '--locked', '--release', '--manifest-path', 'server/Cargo.toml', '--bin', 'mexe-server'],
+    { cwd: process.cwd(), stdio: 'pipe' },
+  );
+  cachedServerBin = releaseBin;
+  return releaseBin;
+}
+
 /**
- * Run the local tsx binary directly (not via `npx`/`npm run`) — npm/npx write their own
- * "notice" lines to stderr, which would otherwise look like a server error to the gate.
+ * Spawn the compiled Rust `mexe-server` binary directly (not via `npm run` / `cargo run`) so
+ * wrapper notices never pollute server stderr, which the multiplayer gate asserts stays empty.
  */
 export async function startTestServer(
   port: number,
@@ -95,12 +111,10 @@ export async function startTestServer(
   const stdout: string[] = [];
   const stderr: string[] = [];
   const proc: ChildProcessWithoutNullStreams = spawn(
-    path.join(process.cwd(), 'node_modules', '.bin', 'tsx'),
-    ['server/index.ts'],
+    ensureServerBinary(),
+    [],
     {
       cwd: process.cwd(),
-      // Playwright sets NO_COLOR while its parent may carry FORCE_COLOR; Node emits that conflict
-      // on server stderr and our multiplayer gate correctly treats server stderr as a failure.
       env: {
         ...process.env,
         NO_COLOR: undefined,
@@ -135,7 +149,7 @@ export async function startTestServer(
   }
   if (exited !== null) throw new Error(`test server exited during startup on ${detail()}`);
   // The health probe proves *a* server answers; this proves it is ours. `server_listening` is
-  // logged by server/index.ts on this process's own stdout when its listen callback fires — it
+  // logged by server/src/main.rs on this process's own stdout when its TCP listener binds — it
   // can land a tick after the first health response, so give it a moment before calling it a
   // foreign server.
   for (let i = 0; i < 20 && !stdout.join('').includes('server_listening'); i++) {

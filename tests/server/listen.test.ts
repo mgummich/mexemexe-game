@@ -1,9 +1,6 @@
 import { spawn } from 'node:child_process';
-import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { freePort, startServer, stopServer, type Server } from './harness';
-
-const TSX = path.join(process.cwd(), 'node_modules', '.bin', 'tsx');
+import { ensureServerBinary, freePort, startServer, stopServer, type Server } from './harness';
 
 let running: Server | null = null;
 afterEach(() => {
@@ -22,7 +19,7 @@ describe('SRV-LISTEN a port it cannot have is a loud failure', () => {
     const port = await freePort();
     running = await startServer(port);
 
-    const second = spawn(TSX, ['server/index.ts'], {
+    const second = spawn(ensureServerBinary(), [], {
       cwd: process.cwd(),
       env: { ...process.env, NO_COLOR: undefined, FORCE_COLOR: undefined, PORT: String(port) },
     });
@@ -38,5 +35,21 @@ describe('SRV-LISTEN a port it cannot have is a loud failure', () => {
     expect(log).toContain(String(port));
     // The first server is untouched by the failed one.
     expect((await fetch(`http://localhost:${port}/health`)).ok).toBe(true);
+  }, 30_000);
+
+  it('--healthcheck exits 0 against a live server and 1 when unreachable', async () => {
+    const port = await freePort();
+    const runProbe = (p: number): Promise<number | null> =>
+      new Promise((resolve) => {
+        const probe = spawn(ensureServerBinary(), ['--healthcheck'], {
+          cwd: process.cwd(),
+          env: { ...process.env, PORT: String(p) },
+        });
+        probe.on('exit', resolve);
+      });
+
+    expect(await runProbe(port)).toBe(1);
+    running = await startServer(port);
+    expect(await runProbe(port)).toBe(0);
   }, 30_000);
 });

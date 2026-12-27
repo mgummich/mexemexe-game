@@ -45,7 +45,7 @@ processed" — the latter would not be true.
 
 ## Server logs
 
-Structured, level-gated, one JSON object per line (`server/log.ts`). stdout carries `debug` and
+Structured, level-gated, one JSON object per line (`server/src/log.rs`). stdout carries `debug` and
 `info`; stderr carries only genuine errors, so a non-empty stderr is always worth reading.
 Nothing is written to disk by the application itself. The first line a process writes is
 `server_listening`, which carries the `build` (the `package.json` version of the running code) —
@@ -105,7 +105,7 @@ series per player *is* a tracking system however it is labelled.
 | `mexemexe_connections_capacity_ratio` | gauge | Connections ÷ `MEXE_MAX_CONNECTIONS` |
 | `mexemexe_rooms_capacity_ratio` | gauge | Rooms ÷ `MEXE_MAX_ROOMS` |
 | `mexemexe_uptime_seconds` | gauge | Seconds since this process started serving |
-| `mexemexe_heap_used_bytes` | gauge | V8 heap in use |
+| `mexemexe_heap_used_bytes` | gauge | Process heap in use |
 | `mexemexe_resident_bytes` | gauge | Process RSS |
 | `mexemexe_connections_total` | counter | Connections accepted |
 | `mexemexe_connections_rejected_total` | counter | Refused by an admission cap — label `reason="global_cap"\|"ip_cap"\|"origin"\|"banned"` |
@@ -121,7 +121,7 @@ series per player *is* a tracking system however it is labelled.
 | `mexemexe_matches_formed_total` | counter | Matchmade rooms allocated |
 | `mexemexe_match_alloc_failures_total` | counter | Allocations that failed and returned the group to the queue |
 | `mexemexe_message_handler_errors_total` | counter | Throws caught by the inbound handler |
-| `mexemexe_socket_errors_total` | counter | Socket-level errors from `ws` |
+| `mexemexe_socket_errors_total` | counter | Socket-level errors from the WebSocket layer |
 
 **Label policy.** `reason`, drawn from a fixed three-value set, is the only label in the whole
 exposition — and `tests/server/index.integration.test.ts` asserts exactly that by matching every
@@ -256,7 +256,8 @@ deal. That is harmless offline — it is the reporter's own game — and is one
 reason `replay()` returns `null` online: the client holds a redacted projection
 there, and a client-side replay of a live multiplayer match would be both a
 fiction and a privacy question nobody needs to answer. Server-side
-reproduction, if it is ever built, starts from the room's own seed.
+reproduction, if it is ever built, starts from the dealt state: a live deal has
+no seed.
 
 ### Replay, play log and save are three artifacts
 
@@ -277,10 +278,10 @@ deterministic format.
 | ---- | --------- | --------- |
 | Container logs (app + nginx) | 10 MB × 3 files per container, rotated | `docker-compose.yml` `logging:` |
 | nginx access logs | **Disabled** | `nginx.conf` |
-| Debug-level logs | Off in production (`LOG_LEVEL=info`) | `server/config.ts` |
+| Debug-level logs | Off in production (`LOG_LEVEL=info`) | `server/src/config.rs` |
 | Prometheus metrics | 30 days | `--storage.tsdb.retention.time=30d` |
 | Client diagnostics | Session only, never uploaded | `src/core/playlog.ts` |
-| Room and game state | Process lifetime — in memory, no database, no volume | `server/rooms.ts` |
+| Room and game state | Process lifetime — in memory, no database, no volume | `server/src/rooms.rs` |
 
 There is no log shipping, no centralized log search and no Loki: with one service and bounded
 container logs, `docker compose logs` answers every question a log index would, and a log index

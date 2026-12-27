@@ -75,8 +75,9 @@ export function dealInitialHands(
 }
 
 /**
- * The one deal. Local play and the server both start a match here, so a seed produces the same
- * game on either side (ARCH-004: the deal used to be written out twice).
+ * The one seeded deal (ARCH-004: it used to be written out twice). The server's mirror of it serves
+ * tests only: a live online match is shuffled from the OS CSPRNG, because one hand is enough to
+ * search a 32-bit seed and read every other card.
  */
 export function createNewGame(
   seed: number,

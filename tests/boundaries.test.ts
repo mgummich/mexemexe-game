@@ -256,25 +256,37 @@ describe('architecture boundaries', () => {
    * so the next few hundred lines of room policy have to be a decision instead of an accident.
    */
   it('RoomManager stays the size the audit confirmed as cohesive', () => {
-    // Raised once, from 1050, for the Speed Modes: personal clocks, the two time powers and the
-    // debt ledger are room state a room has to own, and the arithmetic over them already lives
-    // outside (server/speed-rules.ts + src/game-state/timing.ts). The next raise should extract
-    // something instead — the point of the ceiling is that growth is argued, not that it is 1050.
-    const lines = fs.readFileSync(path.join(ROOT, 'server/rooms.ts'), 'utf8').split('\n').length;
-    expect(`server/rooms.ts is ${lines <= 1100 ? 'within' : 'over'} its ceiling`).toBe('server/rooms.ts is within its ceiling');
+    // Raised from the TS 1100-line ceiling to 1550 for the native Rust port (`server/src/rooms.rs`,
+    // ~1445 lines with explicit struct/enum definitions and borrow-checked helpers; timing math
+    // remains in `server/src/timing.rs`). The next raise should extract something instead.
+    const lines = fs.readFileSync(path.join(ROOT, 'server/src/rooms.rs'), 'utf8').split('\n').length;
+    expect(`server/src/rooms.rs is ${lines <= 1550 ? 'within' : 'over'} its ceiling`).toBe(
+      'server/src/rooms.rs is within its ceiling',
+    );
   });
 
-  it('the server imports the shared rules and protocol, never the client presentation layer', () => {
-    // `game-state/timing` is on the list for the same reason the other two are: it is
-    // platform-free domain code the authority and the client must agree on to the millisecond, so
-    // a second copy in `server/` would be a second owner of the deadline arithmetic. The rest of
-    // `game-state/` stays off the list — a room is not a `GameStore` and must not become one.
-    for (const file of tsFiles(path.join(ROOT, 'server'))) {
-      for (const spec of imports(file)) {
-        if (!spec.startsWith('../src/')) continue;
-        const shared = /^\.\.\/src\/(rules\/|net\/protocol|game-state\/(timing|replay))/.test(spec);
-        expect(`${rel(file)} imports ${spec}: ${shared}`).toBe(`${rel(file)} imports ${spec}: true`);
-      }
+  it('Rust game rules stay deterministic: no clock, OS randomness, environment or I/O', () => {
+    for (const file of ['rules', 'timing', 'rng', 'hash', 'replay', 'protocol', 'match_ledger']) {
+      const code = fs.readFileSync(path.join(ROOT, `server/src/${file}.rs`), 'utf8');
+      const banned = /\b(SystemTime|Instant|getrandom|rand|tokio)\b|std::(time|env|fs|net|io|process|thread)\b/;
+      expect(banned.exec(code)?.[0] ?? 'clean', `server/src/${file}.rs`).toBe('clean');
     }
+  });
+
+  it('the server is a pure Rust crate with no client/Node dependencies and differential parity', () => {
+    expect(tsFiles(path.join(ROOT, 'server')).map(rel)).toEqual([]);
+    const cargoToml = fs.readFileSync(path.join(ROOT, 'server/Cargo.toml'), 'utf8');
+    expect(cargoToml).not.toMatch(/\b(phaser|vite|wasm-bindgen|web-sys|js-sys)\b/i);
+    const rsDir = path.join(ROOT, 'server/src');
+    const rsFiles = fs.readdirSync(rsDir).filter((f) => f.endsWith('.rs'));
+    expect(rsFiles.length).toBeGreaterThan(0);
+    for (const file of rsFiles) {
+      const code = fs.readFileSync(path.join(rsDir, file), 'utf8');
+      expect(code, `server/src/${file} stays free of browser globals`).not.toMatch(
+        /\b(localStorage|sessionStorage|Phaser)\b/,
+      );
+    }
+    expect(fs.existsSync(path.join(ROOT, 'tests/rules-rust-parity.test.ts'))).toBe(true);
+    expect(fs.existsSync(path.join(ROOT, 'server/examples/parity_oracle.rs'))).toBe(true);
   });
 });

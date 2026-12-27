@@ -69,6 +69,14 @@ describe('the edge bounds request floods (TM-18)', () => {
   }
 });
 
+describe('workflow assertions can fail', () => {
+  it('no run step negates a command with a bare `!`, which `set -e` never fails on', () => {
+    for (const file of fs.readdirSync('.github/workflows')) {
+      expect(fs.readFileSync(`.github/workflows/${file}`, 'utf8'), file).not.toMatch(/^\s*(- run: )?! /m);
+    }
+  });
+});
+
 describe('container images keep the deployment controls', () => {
   const dockerfile = fs.readFileSync('Dockerfile', 'utf8');
   const stage = (name: string): string => {
@@ -80,19 +88,41 @@ describe('container images keep the deployment controls', () => {
     return dockerfile.slice(bodyStart, next < 0 ? undefined : next);
   };
 
+  it('pins every base image by digest', () => {
+    const stages = [...dockerfile.matchAll(/ AS (\S+)/g)].map((m) => m[1]);
+    const bases = [...dockerfile.matchAll(/^FROM (\S+)/gm)].map((m) => m[1]!);
+    const unpinned = bases.filter((b) => b !== 'scratch' && !stages.includes(b) && !/@sha256:[0-9a-f]{64}$/.test(b));
+    expect(unpinned).toEqual([]);
+  });
+
   it('builds the web image on the unprivileged nginx base (TM-21)', () => {
     expect(dockerfile).toMatch(/^FROM nginxinc\/nginx-unprivileged:/m);
   });
 
-  it('runs the server as compiled JS with no transpiler in the image (TM-17)', () => {
+  it('runs the server as a static Rust binary on scratch with no shell or runtime tooling (TM-16, TM-17)', () => {
+    const serverBuild = stage('server-build');
+    // Without --target this flag also reaches proc-macros, and the image does not build at all.
+    expect(serverBuild).not.toMatch(/^ENV RUSTFLAGS/m);
+    expect(serverBuild).toContain('cargo build --release --locked --manifest-path server/Cargo.toml --bin mexe-server');
+    expect(serverBuild).toContain('! readelf -l server/target/release/mexe-server | grep -q INTERP');
+
+    expect(dockerfile).toMatch(/^FROM scratch AS server$/m);
     const server = stage('server');
-    // One folder below package.json, as in the repo: `buildVersion()` reads `../package.json`.
-    expect(server).toMatch(/^COPY package\.json \.\/$/m);
-    expect(server).toContain('server.mjs ./server/server.mjs');
-    expect(server).toContain('CMD ["node", "server/server.mjs"]');
-    // The bundle and `ws` are the only things copied in; tsx, esbuild and npm
-    // do not belong in a runtime image.
-    expect(server).not.toMatch(/\btsx\b|\besbuild\b|npm ci/);
-    expect(server).toMatch(/^USER node$/m);
+    // package.json sits at /app/package.json so build_version() reads the release version.
+    expect(server).toMatch(/^COPY package\.json \.\/package\.json$/m);
+    expect(server).toContain('COPY --from=server-build /app/server/target/release/mexe-server /app/mexe-server');
+    expect(server).toMatch(/^USER 65532:65532$/m);
+    expect(server).toMatch(/^ENTRYPOINT \["\/app\/mexe-server"\]$/m);
+    expect(server).not.toMatch(/\bnode\b|\bnpm\b|\btsx\b|\besbuild\b|\bcargo\b|\brustc\b|\/bin\/sh/);
+
+    for (const file of [
+      'docker-compose.yml',
+      'docker-compose.prod.yml',
+      'docker-compose.traefik.yml',
+      'docker-compose.traefik.prod.yml',
+    ]) {
+      const yml = fs.readFileSync(file, 'utf8');
+      expect(yml, `${file} uses built-in binary healthcheck`).toContain('["CMD", "/app/mexe-server", "--healthcheck"]');
+    }
   });
 });

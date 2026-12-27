@@ -43,9 +43,10 @@
     "e2e-cross",
     "e2e-multiplayer",
     "e2e-pwa",
+    "server",
     ".git"
   ],
-  "disableTypeChecks": "{src,tests,server,scripts}/**/*.ts",
+  "disableTypeChecks": "{src,tests,scripts}/**/*.ts",
   "commandRunner": {
     "command": "node node_modules/vitest/vitest.mjs run -c vitest.mutation.config.ts --silent --reporter=dot"
   },

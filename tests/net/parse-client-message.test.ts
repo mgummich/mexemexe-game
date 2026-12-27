@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { parseClientMessage, PROTOCOL_VERSION, REACTIONS, type ClientMessage } from '../../src/net/protocol';
+import {
+  buildView,
+  digestOfState,
+  digestOfView,
+  parseClientMessage,
+  PROTOCOL_VERSION,
+  REACTIONS,
+  stateHash,
+  type ClientMessage,
+} from '../../src/net/protocol';
+import { createNewGame } from '../../src/rules/rules';
 
 /**
  * INV-N8 — the server-inbound wire boundary, tested as the pure function it is.
@@ -168,5 +178,29 @@ describe('a version mismatch is the one refusal the player can act on', () => {
     expect(codeOf('not json')).toBeNull();
     expect(codeOf(JSON.stringify({ v: PROTOCOL_VERSION, reqId: 'r1' }))).toBeNull();
     expect(codeOf(frame({ type: 'nope' }))).toBeNull();
+  });
+});
+
+describe('buildView and stateHash agreement', () => {
+  it('every seat view of one revision carries the same hash and matches digestOfState', () => {
+    const state = createNewGame(42, [
+      { name: 'Host', isAi: false },
+      { name: 'Guest', isAi: false },
+    ]);
+    const v0 = buildView(state, 0, 1);
+    const v1 = buildView(state, 1, 1);
+    expect(v0.hash).toBe(v1.hash);
+    expect(v0.hash).toBe(stateHash(digestOfState(state, 1)));
+    expect(v0.hash).toBe(stateHash(digestOfView(v0)));
+  });
+
+  it('a diverged reconstruction hashes differently', () => {
+    const state = createNewGame(42, [
+      { name: 'Host', isAi: false },
+      { name: 'Guest', isAi: false },
+    ]);
+    const v0 = buildView(state, 0, 1);
+    const drifted = { ...digestOfView(v0), drawCount: v0.drawCount - 1 };
+    expect(stateHash(drifted)).not.toBe(v0.hash);
   });
 });

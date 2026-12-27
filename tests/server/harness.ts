@@ -1,15 +1,37 @@
 /**
- * Shared harness for the server integration suites: spawns the real `server/index.ts` process
- * under `tsx` and drives it with raw `ws` clients. Raw sockets, not Playwright — a hostile or
- * malformed frame is exactly what a browser client can never send, and spawning the server is
- * ~1s versus a browser context per client.
+ * Shared harness for the server integration suites: spawns the real `mexe-server` Rust binary
+ * and drives it with raw `ws` clients. Raw sockets, not Playwright — a hostile or malformed
+ * frame is exactly what a browser client can never send, and spawning the server is sub-second
+ * versus a browser context per client.
  */
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { afterAll } from 'vitest';
 import WebSocket from 'ws';
 import { PROTOCOL_VERSION, type ServerMessage } from '../../src/net/protocol';
-const TSX = path.join(process.cwd(), 'node_modules', '.bin', 'tsx');
+
+let cachedBinary: string | null = null;
+
+/** Registered on each importing file, so a server is stopped even when the suite's own setup failed
+ * before it could hand the server to its `afterAll`. */
+const running = new Set<ChildProcessWithoutNullStreams>();
+afterAll(() => {
+  for (const proc of running) proc.kill('SIGKILL');
+});
+
+export function ensureServerBinary(): string {
+  if (process.env.MEXE_SERVER_BIN) return process.env.MEXE_SERVER_BIN;
+  if (cachedBinary && fs.existsSync(cachedBinary)) return cachedBinary;
+  execFileSync('cargo', ['build', '--locked', '--manifest-path', 'server/Cargo.toml', '--bin', 'mexe-server'], {
+    cwd: process.cwd(),
+    stdio: 'pipe',
+  });
+  const ext = process.platform === 'win32' ? '.exe' : '';
+  cachedBinary = path.join(process.cwd(), 'server', 'target', 'debug', `mexe-server${ext}`);
+  return cachedBinary;
+}
 
 export interface Server {
   proc: ChildProcessWithoutNullStreams;
@@ -37,23 +59,30 @@ export async function freePort(): Promise<number> {
 }
 
 export async function startServer(port: number, env: Record<string, string> = {}): Promise<Server> {
-  // `detached` so the whole process group can be killed: the `tsx` bin is a shim that runs the
-  // real server in a child node process, and killing only the shim leaves that child listening on
-  // the port, which makes the next run fail with EADDRINUSE.
-  const proc = spawn(TSX, ['server/index.ts'], {
+  const bin = ensureServerBinary();
+  const proc = spawn(bin, [], {
     cwd: process.cwd(),
     detached: true,
     env: { ...process.env, NO_COLOR: undefined, FORCE_COLOR: undefined, PORT: String(port), ...env },
+  });
+  running.add(proc);
+  // Without these a server that never started looks like a 20s timeout, or like a healthy one if
+  // another suite's server answers on the port it lost.
+  let died = '';
+  proc.once('error', (err) => (died = String(err)));
+  proc.once('exit', (code, signal) => {
+    running.delete(proc);
+    died ||= `exit ${code ?? signal}`;
   });
   const stderr: string[] = [];
   const stdout: string[] = [];
   proc.stderr.on('data', (d) => stderr.push(String(d)));
   proc.stdout.on('data', (d) => stdout.push(String(d)));
   const deadline = Date.now() + 20_000;
-  while (Date.now() < deadline) {
+  while (!died && Date.now() < deadline) {
     try {
       const res = await fetch(`http://localhost:${port}/health`);
-      if (res.ok) return { proc, port, stderr, stdout };
+      if (res.ok && !died) return { proc, port, stderr, stdout };
     } catch {
       // not up yet
     }
@@ -64,7 +93,7 @@ export async function startServer(port: number, env: Record<string, string> = {}
   } catch {
     proc.kill('SIGKILL');
   }
-  throw new Error(`server did not become healthy on port ${port}: ${stderr.join('')}`);
+  throw new Error(`server did not become healthy on port ${port} (${died || 'timeout'}): ${stderr.join('')}`);
 }
 
 /** A raw client that records every server message it ever received, so a test can assert on
