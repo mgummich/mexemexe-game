@@ -48,7 +48,7 @@ pub fn default_gen_code() -> String {
     let mut buf = [0u8; 16];
     // 252 = 28 * 9 -> rejection threshold to avoid modulo bias.
     while out.len() < ROOM_CODE_LENGTH {
-        getrandom::getrandom(&mut buf).expect("OS CSPRNG available");
+        getrandom::fill(&mut buf).expect("OS CSPRNG available");
         for &b in &buf {
             if b < 252 {
                 out.push(CODE_ALPHABET[(b % 28) as usize] as char);
@@ -67,7 +67,7 @@ fn secure_index(n: usize) -> usize {
     let limit = u32::MAX - u32::MAX % n;
     let mut b = [0u8; 4];
     loop {
-        getrandom::getrandom(&mut b).expect("OS CSPRNG available");
+        getrandom::fill(&mut b).expect("OS CSPRNG available");
         let v = u32::from_le_bytes(b);
         if v < limit {
             return (v % n) as usize;

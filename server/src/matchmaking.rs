@@ -8,7 +8,7 @@ const SIZES: [usize; 3] = [2, 3, 4];
 
 pub fn random_uuid_v4() -> String {
     let mut b = [0u8; 16];
-    getrandom::getrandom(&mut b).expect("OS CSPRNG available");
+    getrandom::fill(&mut b).expect("OS CSPRNG available");
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;
     format!(
