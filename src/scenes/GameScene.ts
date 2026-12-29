@@ -1,23 +1,23 @@
 import Phaser from 'phaser';
 import type { Personality } from '../ai/ai';
 import { AI_SPEED_SCALE, PERSONALITY_STYLE, type EmoteKey } from '../ui/ai-style';
-import { helperFlags } from '../ui/helpers';
+import { helperFlags } from '../ui/helper-mode';
 import { playSfx } from '../audio/sfx';
 import { setMusicContext } from '../audio/music';
 import { CARD_H, CARD_W, cardTextureKey } from '../assets/manifest';
 import { rankLabel, SUIT_CHAR } from '../assets/fallbacks';
-import { settings } from '../core/settings';
-import { bus } from '../core/events';
-import { onAppHidden, onAppVisible } from '../core/lifecycle';
-import { isOffline } from '../core/pwa';
-import { haptic } from '../core/haptics';
-import { playlog } from '../core/playlog';
+import { settings } from '../internal/platform/settings';
+import { bus } from '../internal/platform/events';
+import { onAppHidden, onAppVisible } from '../internal/platform/lifecycle';
+import { isOffline } from '../internal/platform/pwa';
+import { haptic } from '../internal/platform/haptics';
+import { playlog } from '../internal/platform/playlog';
 import type { ActionOutcome, GameAction } from '../game-state/actions';
 import { LocalMatch } from '../game-state/match';
-import { buildShowcaseState } from '../demo/showcase';
-import { isComeback, matchIntensity, threatOf } from '../core/intensity';
-import { doneChecklist, formatChecklist, objectiveKey, objectivePhase } from '../core/objective';
-import { lastMoveKey, playerStats, summarizeMoveKey } from '../core/results-summary';
+import { buildShowcaseState } from '../internal/demo/showcase';
+import { isComeback, matchIntensity, threatOf } from '../game-state/intensity';
+import { doneChecklist, formatChecklist, objectiveKey, objectivePhase } from '../ui/objective';
+import { lastMoveKey, playerStats, summarizeMoveKey } from '../ui/results-summary';
 import { AVATARS, CARD_BACKS, cosmeticTextureKey, DEFAULT_AVATAR, DEFAULT_CARD_BACK, DEFAULT_TABLE_THEME, TABLE_THEMES } from '../cosmetics';
 import { plural, t } from '../localization/i18n';
 import { DraftEditor } from '../mexe-mode/draft';
@@ -63,8 +63,8 @@ import { coverBackground } from '../ui/menu-layout';
 import { ACTION, CHROME_GOLD, CHROME_GOLD_TEXT, fitTextScale, FOCUS, STATE_FILL, SURFACE, TEXT, toInt } from '../ui/tokens';
 import { onlineTurnBudgetMs, turnClockReadout, type TurnClockReadout } from '../ui/turn-clock';
 import { fontStyle, gotoScene, label, PixelButton } from '../ui/widgets';
-import { debugApi, urlSeed } from '../verification/debug-api';
-import { matchDebugSurface } from '../verification/online-debug';
+import { debugApi, urlSeed } from '../internal/verification/debug-api';
+import { matchDebugSurface } from '../internal/verification/online-debug';
 
 /** Pointer kind for the play log: the viewport profile is presentation's to read, not the log's
  * (the log module is platform-free). */
@@ -767,7 +767,7 @@ export class GameScene extends Phaser.Scene {
     this.onOnlineStatusChange(client.getStatus());
   }
 
-  // ---------- online reconciliation (docs/MULTIPLAYER.md §6) ----------
+  // ---------- online reconciliation (docs/reference/multiplayer-protocol.md §6) ----------
 
   /** Single set/clear point for onlinePending — keeps the timeout timer in lockstep with the
    * flag instead of letting scattered raw assignments each need their own timer bookkeeping. */

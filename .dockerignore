@@ -4,6 +4,7 @@ server/target
 test-results
 .git
 docs
-e2e
 tests
+examples
+src/**/*.test.ts
 *.md

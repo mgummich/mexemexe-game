@@ -1,80 +1,69 @@
 ---
-description: Documentation home for MEXEMEXE!, a pixel-art browser card game based on Brazilian Mexe-Mexe.
+description: Documentation hub for MEXEMEXE!, organized by the Diataxis framework (Tutorials, Guides, Reference, Explanation, and ADRs).
 ---
 
-# MEXEMEXE! documentation
+# MEXEMEXE! Documentation
 
 *Arruma. Desarruma. Bate.*
 
-A pixel-art digital card game based on Brazilian **Mexe-Mexe**, built with Vite +
-TypeScript + Phaser. Free, runs in the browser, installable as a PWA, playable
-offline against AI opponents.
+A pixel-art digital card game based on Brazilian **Mexe-Mexe**, built with Vite, TypeScript, and Phaser 4, with an optional static Rust WebSocket server for server-authoritative online rooms. Free, zero-telemetry, installable as a PWA, and playable completely offline against AI opponents.
 
-[▶ Play in your browser](https://mgummich.github.io/mexemexe-game/) ·
-[Source on GitHub](https://github.com/mgummich/mexemexe-game)
+[Play in your browser](https://mgummich.github.io/mexemexe-game/) ·
+[Source on GitHub](https://github.com/mgummich/mexemexe-game) ·
+[AI index (`llms.txt`)](llms.txt)
 
-![The table mid-turn](screenshots/game.png)
+![The table mid-turn](assets/hero-gameplay.png)
 
 ## The game in one minute
 
-- 2–4 players, 7 cards each, **two 54-card decks = 108 cards, 4 jokers**. No
-  discard pile.
-- Build **runs** (3+ same suit, consecutive; ace low *or* high, no K-A-2 wrap)
-  and **groups/trincas** (3 or 4 of a rank, natural suits never repeated). At
-  most **one joker per meld**.
-- **MEXE MODE**: on your turn the whole table is yours to break apart, move,
-  split and rebuild. Temporary invalid states are fine while you edit.
-- **FEITO** confirms, and only unlocks when every meld is valid, you added at
-  least one card from your hand, and nothing left the table.
-- No play? **COMPRAR** draws one card and ends your turn.
-- Empty your hand first to win. If the draw pile runs out, fewest cards wins.
+- **Deck & deal**: 2–4 players, 7 cards each, two 54-card decks (**108 cards, 4 jokers**), no discard pile.
+- **Valid melds**: **Runs** (3+ consecutive same-suit cards; Ace low *or* high, no `K-A-2` wrap) and **Groups / Trincas** (3 or 4 same-rank cards with distinct natural suits). At most **1 joker per meld**.
+- **MEXE MODE**: On your turn, break apart, split, merge, and rearrange any meld on the shared table; temporary invalid states are allowed while drafting.
+- **FEITO / COMPRAR**: Confirm (`FEITO`) once every table meld is valid, at least one card came from your hand, and no table card was pocketed — or draw one card (`COMPRAR`) to end your turn.
+- **Winning**: First to empty their hand wins; if the draw pile runs out, lowest remaining card count wins.
 
-The authoritative ruleset, with worked examples, is [Game rules](GAME_RULES.md).
+## Tutorials (learning-oriented)
 
-## Where to go next
-
-### Playing
-
-| Page | What it covers |
+| Document | What you will accomplish |
 | --- | --- |
-| [Game rules](GAME_RULES.md) | Source of truth for the implemented rules |
-| [Roadmap](ROADMAP.md) | Done, in progress, planned, deferred |
-| [Playtest guide](PLAYTEST_GUIDE.md) | Running a playtest session |
+| [Getting started](tutorials/getting-started.md) | Install dependencies, play locally, start an optional online room server, and run a deterministic replay in under 5 minutes |
 
-### Developing
+## Guides (task-oriented)
 
-| Page | What it covers |
+| Document | How to... |
 | --- | --- |
-| [Development](DEVELOPMENT.md) | Setup, scripts, env vars, troubleshooting |
-| [Testing](TESTING.md) | Test suites, verification gates, CI |
-| [Performance budgets](PERFORMANCE.md) | Budgets, target devices, how to re-measure |
-| [Threat model](THREAT_MODEL.md) | Assets, trust boundaries, prioritized threats |
-| [Decisions](DECISIONS.md) | Durable decisions, their reasoning, and what was rejected |
-| [Architecture](ARCHITECTURE.md) | Module map, data flow, boundaries, where new code goes |
-| [Architecture audit](ARCHITECTURE_AUDIT.md) | Risk register and audit evidence |
-| [Invariants & scenarios](INVARIANTS.md) | What must always hold, and the scenarios that prove it |
-| [Contributing](CONTRIBUTING.md) | Branches, commits, review expectations |
+| [Development](guides/development.md) | Set up the toolchain, reproduce bugs from replays, manage dependencies, and preview the docs site |
+| [Testing & verification](guides/testing.md) | Run Vitest, Cargo, Playwright browser gates, visual baselines, fuzzing, and mutation suites |
+| [Troubleshooting](guides/troubleshooting.md) | Diagnose Playwright/Firefox TCC hangs, stale preview ports, server env refusals, and TLS WebSocket issues |
+| [Self-hosting](guides/self-hosting.md) | Deploy the static client and Rust server with Docker Compose and Traefik TLS |
+| [Operations](guides/operations.md) | Configure production rate limits, `/health` and `/metrics`, graceful shutdowns, and safe rollbacks |
+| [Playtesting](guides/playtesting.md) | Run structured human playtest sessions and capture deterministic evidence |
+| [Engineering workflow](guides/workflow.md) | Task classification, output modes, verification-cycle budgets, and canonical doc routing |
+| [Contributing](CONTRIBUTING.md) | Local 3-command setup, pre-push hook, PR checklist, and cutting a release |
 
-### Features
+## Reference (information-oriented)
 
-| Page | What it covers |
+| Document | Authoritative specification |
 | --- | --- |
-| [Multiplayer](MULTIPLAYER.md) | Online protocol, server authority, alpha limits |
-| [PWA & offline](PWA_OFFLINE.md) | What works offline, service worker, updates |
-| [Assets](ASSETS.md) | Every generated asset, its path, how to replace it |
-| [Art direction](ART_DIRECTION.md) · [Audio direction](AUDIO_DIRECTION.md) | Visual and audio style guides |
+| [Game rules](reference/game-rules.md) | Complete ruleset, joker mechanics, stalemate tie-breakers, and worked examples |
+| [CLI, scripts & environment](reference/cli-and-env.md) | Standardized `just` recipes, `npm` scripts, URL query flags, and `mexe-server` env vars |
+| [Multiplayer protocol](reference/multiplayer-protocol.md) | WebSocket wire frames, seat redaction, matchmaking queue, reconnect grace, and alpha limits |
+| [Speed modes & timing spec](reference/specs/speed-modes-timing.md) | Blitz, Time Attack, and Tempo clock rules, assists, and shared timing math |
+| [Invariants & scenarios](reference/invariants.md) | Non-negotiable gameplay, security, UI, and online invariants paired with proving tests |
+| [Performance budgets](reference/performance-budgets.md) | Bundle size, boot time, memory, and 60 FPS stress-table budgets |
+| [Assets manifest](reference/assets.md) | Every sprite, background, font, SFX, and music track with dimensions and fallback rules |
+| [Art direction](reference/art-direction.md) · [Audio direction](reference/audio-direction.md) | Visual resolution policy, palette anchors, and procedural/streamed audio specs |
+| [Roadmap](reference/roadmap.md) · [Changelog](CHANGELOG.md) | Shipped phases, standing controls, and release history |
 
-### Running a server
+## Explanation & ADRs (understanding-oriented)
 
-| Page | What it covers |
+| Document | Architectural & security context |
 | --- | --- |
-| [Self-hosting](SELF_HOSTING.md) | Deploying the game and the room server |
-| [Operations](OPERATIONS.md) | Day-to-day running, upgrades, incidents |
-| [Observability & privacy](OBSERVABILITY_PRIVACY.md) | What is monitored, what is never collected |
-
-## Status
-
-Playable and released — see the [changelog](CHANGELOG.md) for the current
-version. Local play against AI opponents, the tutorial, cosmetics and offline
-play are finished. **Online rooms are alpha** (`SALA ONLINE` / `ONLINE ROOM` + `ALPHA` in the
-game), with the limitations listed in [Multiplayer](MULTIPLAYER.md).
+| [Architecture](explanation/architecture.md) | System layering, Mermaid data-flow diagram, module ownership, and state invariants |
+| [Architecture audit](explanation/architecture-audit.md) | Measured dependency graph, boundary evidence, and structural risk register |
+| [Threat model](explanation/threat-model.md) | Trust boundaries, hidden-hand privacy (`TM-01`, `TM-23`), `FROM scratch` hardening (`TM-16`, `TM-17`), and CSP (`TM-15`) |
+| [Observability & privacy](explanation/observability-and-privacy.md) | Zero-telemetry architecture, redacted server logs, and opt-in Prometheus/Grafana metrics |
+| [PWA & offline](explanation/pwa-and-offline.md) | Service worker precaching, offline play guarantees, and versioned cache handovers |
+| [ADR 0000: Template](adr/0000-template.md) | Lightweight Architecture Decision Record template |
+| [ADR 0001: Current architecture](adr/0001-current-architecture.md) | Core stack decisions: Phaser 4 SPA, pure TS rules kernel, and parity-locked static Rust server |
+| [ADR 0002: Historical decisions log](adr/0002-historical-decisions-log.md) | Chronological log of gameplay, protocol, storage, and security decisions and rejected alternatives |

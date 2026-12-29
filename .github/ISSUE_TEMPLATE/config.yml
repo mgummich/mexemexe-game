@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation & Self-Hosting Guide
+    url: https://mgummich.github.io/mexemexe-game/docs/
+    about: Read gameplay rules, architecture docs, and self-hosting instructions.
+  - name: Private Security Vulnerability Report
+    url: https://github.com/mgummich/mexemexe-game/security/advisories/new
+    about: Disclose security or hidden-hand privacy vulnerabilities privately.

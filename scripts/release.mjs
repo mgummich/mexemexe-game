@@ -221,7 +221,7 @@ function git(...args) {
 }
 
 /** Repo-relative, and asserted to exist by the selfcheck: every release note links it. */
-const SELF_HOSTING = 'docs/SELF_HOSTING.md';
+const SELF_HOSTING = 'docs/guides/self-hosting.md';
 
 function selfcheck() {
   assert.equal(nextVersion('1.6.0', 'minor'), '1.7.0');
@@ -258,8 +258,8 @@ function selfcheck() {
 
   assert.deepEqual(classifyBullet('**Fixed: the banner stacked.** Because x.'),
     { kind: 'Fixed', headline: 'the banner stacked' });
-  assert.deepEqual(classifyBullet('**Docs: `docs/SELF_HOSTING.md` grew a section**'),
-    { kind: 'Docs', headline: '`docs/SELF_HOSTING.md` grew a section' });
+  assert.deepEqual(classifyBullet('**Docs: `docs/guides/self-hosting.md` grew a section**'),
+    { kind: 'Docs', headline: '`docs/guides/self-hosting.md` grew a section' });
   assert.deepEqual(classifyBullet('**Crash policy:** the process exits. More prose.'),
     { kind: 'Other', headline: 'Crash policy: the process exits' }, 'an introducer lead pulls in its sentence');
   assert.deepEqual(classifyBullet('**Added: a spec** (2 tests, fresh context) and prose.'),

@@ -1,6 +1,6 @@
-import { settings } from '../core/settings';
-import { onAppHidden, onAppVisible } from '../core/lifecycle';
-import { debugApi } from '../verification/debug-api';
+import { settings } from '../internal/platform/settings';
+import { onAppHidden, onAppVisible } from '../internal/platform/lifecycle';
+import { debugApi } from '../internal/verification/debug-api';
 
 /**
  * Ambient background music: a plain HTMLAudioElement with `preload = 'none'` (not the Phaser
@@ -16,7 +16,7 @@ interface Track {
   contexts: MusicContext[];
 }
 
-// Mapping (see docs/AUDIO_DIRECTION.md): the two shorter "table/cafe" loops are
+// Mapping (see docs/reference/audio-direction.md): the two shorter "table/cafe" loops are
 // calm enough for the menu AND for Mexe's heads-down draft moment; the three
 // fuller songs carry general gameplay where a bit more energy is welcome.
 const TRACKS: Track[] = [

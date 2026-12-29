@@ -1,7 +1,7 @@
 name: Update visual baselines
 
 # Manual, because a baseline is a review: someone has to look at the images before they become
-# the thing every later run is compared against (docs/TESTING.md, "Visual baselines"). This job
+# the thing every later run is compared against (docs/guides/testing.md, "Visual baselines"). This job
 # produces them on the Linux runner whose renderer nightly `visual-regression` checks against,
 # and opens a pull request so the looking happens in a diff rather than in someone's working copy.
 on:
@@ -36,24 +36,24 @@ jobs:
       - name: Regenerate the baselines for this platform
         env:
           MEXE_UPDATE_BASELINES: '1'
-        run: npx playwright test e2e/visual.spec.ts --workers=1 --retries=0 --update-snapshots=all
+        run: npx playwright test -c tests/e2e/playwright.app.config.ts tests/e2e/app/visual.spec.ts --workers=1 --retries=0 --update-snapshots=all
       - name: Confirm they now pass as written
         run: |
           set -euo pipefail
           platform="$(node -p process.platform)"
-          count="$(find e2e/visual.spec.ts-snapshots -maxdepth 1 -name "*-${platform}.png" | wc -l | tr -d ' ')"
+          count="$(find tests/e2e/app/visual.spec.ts-snapshots -maxdepth 1 -name "*-${platform}.png" | wc -l | tr -d ' ')"
           if [ "$count" -ne 6 ]; then
             echo "expected 6 ${platform} baseline PNGs, found ${count}" >&2
             exit 1
           fi
-          npx playwright test e2e/visual.spec.ts --workers=1 --retries=0
+          npx playwright test -c tests/e2e/playwright.app.config.ts tests/e2e/app/visual.spec.ts --workers=1 --retries=0
       - name: Open a pull request with whatever changed
         env:
           GH_TOKEN: ${{ github.token }}
           REASON: ${{ inputs.reason }}
         run: |
           set -euo pipefail
-          if [ -z "$(git status --porcelain -- e2e/visual.spec.ts-snapshots)" ]; then
+          if [ -z "$(git status --porcelain -- tests/e2e/app/visual.spec.ts-snapshots)" ]; then
             echo "baselines are unchanged — nothing to review"
             exit 0
           fi
@@ -61,10 +61,10 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$branch"
-          git add e2e/visual.spec.ts-snapshots
+          git add tests/e2e/app/visual.spec.ts-snapshots
           git commit -m "test(visual): update baselines on ${RUNNER_OS}" -m "$REASON"
           git push origin "$branch"
-          body="$(printf '%s\n\n%s\n' "$REASON" 'Look at the images before merging: a baseline adopted without being looked at has stopped meaning anything. See docs/TESTING.md, "Visual baselines".')"
+          body="$(printf '%s\n\n%s\n' "$REASON" 'Look at the images before merging: a baseline adopted without being looked at has stopped meaning anything. See docs/guides/testing.md, "Visual baselines".')"
           if ! gh pr create --base main --title "test(visual): update baselines on ${RUNNER_OS}" --body "$body"; then
             echo "::warning::Pushed ${branch}, but GitHub Actions is not permitted to create pull requests in repository settings. Open the PR with: gh pr create --base main --head ${branch}"
           fi

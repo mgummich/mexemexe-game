@@ -39,12 +39,12 @@ jobs:
       # Same soak the PR path runs at two room lifecycles, here at eight (~45s): long-session
       # drift in the socket/seat bookkeeping needs the repeats, and the repeats need the wall
       # clock this job has and a PR does not.
-      - run: MEXE_SOAK=1 MEXE_SERVER_BIN=server/target/release/mexe-server npx vitest run tests/server/session-soak.integration.test.ts
+      - run: MEXE_SOAK=1 MEXE_SERVER_BIN=server/target/release/mexe-server npx vitest run tests/integration/server/session-soak.integration.test.ts
 
   perf-trend:
     name: Performance trend
     runs-on: ubuntu-latest
-    # Prints, never gates. The budgets in docs/PERFORMANCE.md are the contract and the three @perf
+    # Prints, never gates. The budgets in docs/reference/performance-budgets.md are the contract and the three @perf
     # fps tests are the gate; this job exists so boot time, heap and the per-cycle drift have a
     # dated series to read when one of them starts moving, instead of being measured once a year
     # by whoever notices.
@@ -59,14 +59,14 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run build
       - name: Measure (PERF / PERF-THROTTLED / PROFILE-TOP / MEM-DELTA in the log)
-        run: npx playwright test e2e/perf-measure.spec.ts --workers=1 --retries=0
+        run: npx playwright test -c tests/e2e/playwright.app.config.ts tests/e2e/app/perf-measure.spec.ts --workers=1 --retries=0
 
   visual-baseline:
     name: Visual baselines
     runs-on: ubuntu-latest
     # Nightly, and on the runner whose renderer the committed linux baselines were captured on.
     # A first run on a platform with no baseline *writes* one and fails; that artifact is the
-    # candidate a human looks at and commits (docs/TESTING.md, "Visual baselines").
+    # candidate a human looks at and commits (docs/guides/testing.md, "Visual baselines").
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -82,7 +82,7 @@ jobs:
         with:
           name: visual-baseline-candidates
           path: |
-            e2e/visual.spec.ts-snapshots/
+            tests/e2e/app/visual.spec.ts-snapshots/
             test-results/
           retention-days: 14
 
@@ -137,7 +137,7 @@ jobs:
       # Repeated, retry-free run of the two historically flaky WebKit touch profiles. A single
       # flaky drop is expected occasionally; a *repeated* failure across 5 runs is a real signal,
       # so retries stay at 0 here (unlike the CI cross-browser gate, which retries once).
-      - run: MEXE_TRACE=1 npx playwright test -c playwright.cross.config.ts --project="ios safari" --project="ipad" --repeat-each=5 --retries=0
+      - run: MEXE_TRACE=1 npx playwright test -c tests/e2e/playwright.cross.config.ts --project="ios safari" --project="ipad" --repeat-each=5 --retries=0
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
@@ -162,8 +162,8 @@ jobs:
       # Same two-pass split as CI's e2e job, but traced (MEXE_TRACE=1): tracing is off by default
       # on the PR path (see playwright.config.ts) because it's expensive and it skews the fps
       # gates, so this nightly run is where the suite gets a traced pass instead.
-      - run: MEXE_TRACE=1 npx playwright test e2e/screenshot.spec.ts --grep @perf --workers=1 --retries=0
-      - run: MEXE_TRACE=1 MEXE_KEEP_VERIFY_LOG=1 npx playwright test e2e/screenshot.spec.ts --grep-invert @perf --retries=0
+      - run: MEXE_TRACE=1 npx playwright test -c tests/e2e/playwright.app.config.ts tests/e2e/app/screenshot.spec.ts --grep @perf --workers=1 --retries=0
+      - run: MEXE_TRACE=1 MEXE_KEEP_VERIFY_LOG=1 npx playwright test -c tests/e2e/playwright.app.config.ts tests/e2e/app/screenshot.spec.ts --grep-invert @perf --retries=0
       - run: node scripts/check-verify.mjs
       - uses: actions/upload-artifact@v7
         if: failure()
@@ -211,7 +211,7 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run build
-      - run: npx playwright test e2e/screenshot.spec.ts --grep @perf --workers=1 --retries=0 --repeat-each=5
+      - run: npx playwright test -c tests/e2e/playwright.app.config.ts tests/e2e/app/screenshot.spec.ts --grep @perf --workers=1 --retries=0 --repeat-each=5
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
@@ -366,7 +366,7 @@ jobs:
       # sets 180s, sized for the untraced suite, and LB-17, LB-18 and OD-28/OD-29 all landed at
       # 3.0-3.1m under tracing on 2026-09-20. Tracing is supposed to cost wall clock; the budget
       # has to say so rather than turning every slow-but-correct traced test red.
-      - run: MEXE_TRACE=1 npx playwright test -c playwright.multiplayer.config.ts --project=chromium --grep "@race|@chaos" --shard=${{ matrix.shard }}/3 --workers=1 --timeout=540000
+      - run: MEXE_TRACE=1 npx playwright test -c tests/e2e/playwright.multiplayer.config.ts --project=chromium --grep "@race|@chaos" --shard=${{ matrix.shard }}/3 --workers=1 --timeout=540000
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

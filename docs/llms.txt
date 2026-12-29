@@ -1,0 +1,49 @@
+# MEXEMEXE!
+
+> Browser-based pixel-art card game of the Brazilian Mexe-Mexe (table-manipulation Rummikub/rummy) family. Built as a client-only TypeScript + Vite + Phaser 4 offline-capable PWA with an optional static Rust (`axum` + `tokio`) WebSocket room server for server-authoritative 2–4 player online matches. Zero telemetry, zero accounts, MIT licensed.
+
+Core invariants:
+- `src/rules` is pure and deterministic (no Phaser, DOM, `Date`, or `Math.random`) and parity-locked with Rust (`server/`) via `tests/integration/rules-rust-parity.test.ts`.
+- Online matches are server-authoritative; live online deals use OS CSPRNG (`getrandom`) and redact hidden opponent hands per seat.
+- Standardized developer verbs live in `justfile` (`just setup`, `just dev`, `just fmt`, `just lint`, `just test`, `just check`, `just build`, `just docs-check`).
+
+## Tutorials
+
+- [Getting Started](tutorials/getting-started.md): Zero-to-working local setup, optional Rust room server, and deterministic CLI match replay in 5 minutes.
+
+## Guides
+
+- [Development Guide](guides/development.md): Toolchain prerequisites, deterministic replay capture/reproduction, dependency rules, and MkDocs preview.
+- [Testing & Verification](guides/testing.md): Unit, property-fuzz, TS/Rust differential parity, live WebSocket wire tests, Playwright suites, and mutation testing.
+- [Troubleshooting](guides/troubleshooting.md): Solutions for Playwright Firefox macOS TCC issues, port conflicts, preview cache staleness, and proxy headers.
+- [Self-Hosting](guides/self-hosting.md): Deploying static web and `FROM scratch` Rust server containers via Docker Compose and Traefik DNS-01 TLS.
+- [Operations](guides/operations.md): Production runtime configuration, `/health` and `/metrics`, rate limits, graceful shutdown, and rollback safety checks.
+- [Playtesting](guides/playtesting.md): Running human playtest sessions and recording reproducible feedback.
+- [Engineering Workflow](guides/workflow.md): Task routing, AI/Human output modes, and required verification gates.
+
+## Reference
+
+- [Game Rules](reference/game-rules.md): Authoritative 108-card Brazilian Mexe-Mexe rules, runs, groups, jokers, Mexe Mode, and tie-breakers.
+- [CLI, Scripts & Environment](reference/cli-and-env.md): Complete `just` recipes, `npm` scripts, URL query parameters, and `mexe-server` environment variables.
+- [Multiplayer Protocol](reference/multiplayer-protocol.md): WebSocket protocol (`PROTOCOL_VERSION`), message schemas, seat tokens, matchmaking, and reconnect semantics.
+- [Speed Modes & Timing Spec](reference/specs/speed-modes-timing.md): Blitz, Time Attack, and Tempo timing state machines and shared arithmetic.
+- [System Invariants](reference/invariants.md): Formalized invariants across rules, state, networking, UI accessibility, and persistence.
+- [Performance Budgets](reference/performance-budgets.md): Bundle size, cold boot, heap, and 60 FPS canvas budgets.
+- [Assets Manifest](reference/assets.md): Sprite, table background, font, procedural SFX, and streamed music inventory.
+- [Art Direction](reference/art-direction.md): Pixel-art resolution ratios, palette, and readability standards.
+- [Audio Direction](reference/audio-direction.md): Synthesized SFX cues and context-adaptive streamed background music.
+- [Roadmap](reference/roadmap.md): Completed engineering waves and standing automated controls.
+
+## Explanation
+
+- [Architecture](explanation/architecture.md): Three-tier client layering, Mermaid data-flow diagram, module ownership, and state-mutation boundaries.
+- [Architecture Audit](explanation/architecture-audit.md): Historical audit baseline, dependency edges, and structural risk register.
+- [Threat Model](explanation/threat-model.md): Assets, trust boundaries, hidden-hand privacy (`TM-01`, `TM-23`), container hardening (`TM-16`, `TM-17`), and CSP (`TM-15`).
+- [Observability & Privacy](explanation/observability-and-privacy.md): Zero-telemetry guarantees, token-redacted structured logs, and opt-in Prometheus/Grafana stack.
+- [PWA & Offline](explanation/pwa-and-offline.md): Service worker asset precaching, offline gameplay, and atomic cache upgrades.
+
+## Architecture Decision Records
+
+- [ADR 0000: Template](adr/0000-template.md): Standard 5-section ADR template.
+- [ADR 0001: Current Architecture](adr/0001-current-architecture.md): Core stack trade-offs (Phaser 4 SPA, pure TS kernel, static Rust `axum` room server).
+- [ADR 0002: Historical Decisions Log](adr/0002-historical-decisions-log.md): Record of durable product, protocol, and security choices and rejected alternatives.

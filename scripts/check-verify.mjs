@@ -1,4 +1,4 @@
-// Final verify gate: merges e2e/screenshot.spec.ts's per-worker shards, writes the merged result
+// Final verify gate: merges tests/e2e/app/screenshot.spec.ts's per-worker shards, writes the merged result
 // back to verify-log.json (so the CI artifact upload and doc consumers keep finding it there),
 // then inspects it for errors.
 import fs from 'node:fs';
@@ -43,7 +43,7 @@ for (const s of shots) {
     failed = true;
     console.error(`verify: ${s.name} fell back to placeholder art for:`, s.missingAssets);
   }
-  // fps is gated in e2e/screenshot.spec.ts itself, by the three @perf tests' own scene-appropriate,
+  // fps is gated in tests/e2e/app/screenshot.spec.ts itself, by the three @perf tests' own scene-appropriate,
   // measured floors (50/45/20 local; 0.6 crowded/reference ratio + 10/15/12 catastrophe floors on CI)
   // — a second, coarser floor here over every shot could only disagree with those, and for non-perf
   // shots the reading is load-dependent noise anyway. Printed below for visibility only.

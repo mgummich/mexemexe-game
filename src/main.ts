@@ -1,10 +1,10 @@
 import Phaser from 'phaser';
 import { startMusic } from './audio/music';
-import { bus } from './core/events';
-import { recoverToMenu } from './core/error-recovery';
-import { playlog } from './core/playlog';
-import { initPwa } from './core/pwa';
-import { settings } from './core/settings';
+import { bus } from './internal/platform/events';
+import { recoverToMenu } from './internal/platform/error-recovery';
+import { playlog } from './internal/platform/playlog';
+import { initPwa } from './internal/platform/pwa';
+import { settings } from './internal/platform/settings';
 import { setLocale, t } from './localization/i18n';
 import { BootScene } from './scenes/BootScene';
 import { GameScene } from './scenes/GameScene';
@@ -15,7 +15,7 @@ import { TutorialScene } from './scenes/TutorialScene';
 import { WinScene } from './scenes/WinScene';
 import { DOM_LAYER, plateCss, SURFACE, toHex } from './ui/tokens';
 import { refreshProfile, view } from './ui/viewport';
-import { debugApi, installDebugApi } from './verification/debug-api';
+import { debugApi, installDebugApi } from './internal/verification/debug-api';
 
 installDebugApi();
 // Apply the saved locale before anything outside a scene reads copy — MenuScene also does this,

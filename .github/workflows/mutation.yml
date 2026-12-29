@@ -1,7 +1,7 @@
 name: Mutation
 
 # Mutation testing asks the one question coverage cannot: do the tests actually *fail* when the
-# behaviour changes. It is a diagnostic, not a gate — `stryker.conf.json` enforces no score
+# behaviour changes. It is a diagnostic, not a gate — `tests/mutation/stryker.conf.json` enforces no score
 # threshold, so this workflow reports and never blocks. Its own schedule rather than a job in
 # nightly.yml because it runs in over an hour: daily would spend more runner time than the signal
 # is worth, and the survivors it finds are reviewed by hand anyway.
@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     # Measured ~75 min for the gameplay core alone, plus ~39 min for the wire-contract scope on an
     # idle machine — and mutants now run to Stryker's timeout instead of being failed fast by a
-    # wall-clock assertion (see tests/helpers/timing.ts), which roughly doubled that half. The
+    # wall-clock assertion (see tests/integration/helpers/timing.ts), which roughly doubled that half. The
     # timeout carries both scopes on a slower shared runner without turning a long run into a
     # false alarm.
     timeout-minutes: 240
@@ -34,7 +34,7 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
-      # Scope lives in stryker.conf.json, not here, so a developer running `npm run test:mutation`
+      # Scope lives in tests/mutation/stryker.conf.json, not here, so a developer running `npm run test:mutation`
       # locally measures exactly what this job measures.
       - run: npm run test:mutation
       # Uploaded unconditionally: the run passes whatever the score is, so the HTML report *is*

@@ -3,9 +3,9 @@
  * socket failure surfaces as a status change plus an optional message, never
  * an exception the caller has to catch.
  */
-import { playlog } from '../core/playlog';
-import { isOffline, onConnectivityChange } from '../core/pwa';
-import { resolveWsUrl } from '../config';
+import { playlog } from '../internal/platform/playlog';
+import { isOffline, onConnectivityChange } from '../internal/platform/pwa';
+import { resolveWsUrl } from '../internal/config';
 import { MAX_NAME_LENGTH, PROTOCOL_VERSION, parseServerMessage } from './protocol';
 import type {
   ClientMessage, QueueTarget, ReactionId, RoomSettings, RoomStateMsg, RoomVisibility, ServerMessage,

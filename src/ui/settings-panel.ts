@@ -1,11 +1,11 @@
 import Phaser from 'phaser';
 import { AVATARS, CARD_BACKS, cosmeticTextureKey, DEFAULT_AVATAR, DEFAULT_CARD_BACK, DEFAULT_TABLE_THEME, TABLE_THEMES, type CosmeticOption } from '../cosmetics';
-import { AI_DIFFICULTIES, AI_EXPLAIN_MODES, AI_SPEEDS, HELPER_MODES } from '../core/persistence';
-import { playlog } from '../core/playlog';
-import { settings } from '../core/settings';
+import { AI_DIFFICULTIES, AI_EXPLAIN_MODES, AI_SPEEDS, HELPER_MODES } from '../internal/platform/persistence';
+import { playlog } from '../internal/platform/playlog';
+import { settings } from '../internal/platform/settings';
 import { BLITZ_TURN_BOUNDS } from '../game-state/timing';
 import { getLocale, setLocale, t } from '../localization/i18n';
-import { debugApi } from '../verification/debug-api';
+import { debugApi } from '../internal/verification/debug-api';
 import { panelW } from './menu-layout';
 import { buildOverlay, closeOnShutdown, onEscape } from './overlay';
 import {

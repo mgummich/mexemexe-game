@@ -8,12 +8,12 @@ copyright: MIT licensed. © 2026 Moreno Gummich.
 docs_dir: docs
 site_dir: .site
 strict: true
-not_in_nav: |
-  /specs/*.md
+exclude_docs: |
+  .theme/
 
 theme:
   name: null
-  custom_dir: theme
+  custom_dir: docs/.theme
   tagline: Arruma. Desarruma. Bate.
   # Resolved against each page's base_url, so it points at the game at the site root.
   play_url: '..'
@@ -35,28 +35,36 @@ markdown_extensions:
 nav:
   - Start here:
       - Overview: index.md
-      - Game rules: GAME_RULES.md
-      - Roadmap: ROADMAP.md
-  - Develop:
-      - Development: DEVELOPMENT.md
-      - Testing: TESTING.md
-      - Architecture: ARCHITECTURE.md
-      - Architecture audit: ARCHITECTURE_AUDIT.md
-      - Decisions: DECISIONS.md
-      - Invariants & scenarios: INVARIANTS.md
+      - Getting started: tutorials/getting-started.md
+  - Guides:
+      - Development: guides/development.md
+      - Testing & verification: guides/testing.md
+      - Troubleshooting: guides/troubleshooting.md
+      - Self-hosting: guides/self-hosting.md
+      - Operations: guides/operations.md
+      - Playtesting: guides/playtesting.md
+      - Engineering workflow: guides/workflow.md
       - Contributing: CONTRIBUTING.md
-  - Features:
-      - Multiplayer: MULTIPLAYER.md
-      - PWA & offline: PWA_OFFLINE.md
-      - Assets: ASSETS.md
-      - Art direction: ART_DIRECTION.md
-      - Audio direction: AUDIO_DIRECTION.md
-  - Operate:
-      - Self-hosting: SELF_HOSTING.md
-      - Operations: OPERATIONS.md
-      - Observability & privacy: OBSERVABILITY_PRIVACY.md
-      - Performance budgets: PERFORMANCE.md
-      - Threat model: THREAT_MODEL.md
-  - Playtest guide: PLAYTEST_GUIDE.md
+  - Reference:
+      - Game rules: reference/game-rules.md
+      - CLI, scripts & environment: reference/cli-and-env.md
+      - Multiplayer protocol: reference/multiplayer-protocol.md
+      - Speed modes & timing: reference/specs/speed-modes-timing.md
+      - Invariants & scenarios: reference/invariants.md
+      - Performance budgets: reference/performance-budgets.md
+      - Assets: reference/assets.md
+      - Art direction: reference/art-direction.md
+      - Audio direction: reference/audio-direction.md
+      - Roadmap: reference/roadmap.md
+  - Explanation:
+      - Architecture: explanation/architecture.md
+      - Architecture audit: explanation/architecture-audit.md
+      - Threat model: explanation/threat-model.md
+      - Observability & privacy: explanation/observability-and-privacy.md
+      - PWA & offline: explanation/pwa-and-offline.md
+  - Architecture Decisions:
+      - ADR 0000 — Template: adr/0000-template.md
+      - ADR 0001 — Current architecture: adr/0001-current-architecture.md
+      - ADR 0002 — Historical decisions log: adr/0002-historical-decisions-log.md
   - History:
       - Changelog: CHANGELOG.md

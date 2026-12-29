@@ -55,7 +55,7 @@ export default defineConfig({
     },
   },
   test: {
-    include: ['tests/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'tests/integration/**/*.test.ts'],
     environment: 'node',
     reporters: aiOutput ? ['dot'] : undefined,
     coverage: {
@@ -65,27 +65,25 @@ export default defineConfig({
       // src/scenes, src/ui (mixed Phaser widgets + layout helpers), src/assets and main.ts are
       // covered end-to-end by the Playwright suites instead.
       include: [
+        'src/index.ts',
         'src/ai/**',
         'src/audio/**',
-        'src/config.ts',
-        'src/core/**',
         'src/cosmetics/**',
-        'src/demo/**',
         'src/game-state/**',
+        'src/internal/**',
         'src/localization/**',
         'src/mexe-mode/**',
         'src/net/**',
         'src/rules/**',
         'src/table/**',
         'src/tutorial/**',
-        'src/verification/**',
       ],
       // online-debug.ts is the same kind of glue as src/scenes: it holds no product decision —
       // every entry reads an OnlineSession/LobbyMachine/NetClient getter or forwards a product
       // action — and its only consumer is the Playwright multiplayer suite, which fails loudly on
       // a broken entry. Counting it here reports 0% for a file no vitest spec can meaningfully
       // exercise, so it is measured where it runs, like the scenes are.
-      exclude: ['**/*.d.ts', 'src/verification/online-debug.ts'],
+      exclude: ['**/*.d.ts', '**/*.test.ts', 'src/internal/verification/online-debug.ts'],
       // Global floor set a few points below the measured baseline (lines 88.10,
       // branches 82.60, funcs 83.84, stmts 86.52 as of 2026-09-11) so an unrelated
       // PR doesn't fail the gate; branches gets the tightest margin since it's the

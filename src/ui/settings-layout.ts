@@ -9,7 +9,7 @@
  * audio sliders, accessibility toggles, a language switch and a COPY TEST LOG button stacked
  * together — which read as a debug screen and left no room for the panel to grow.
  */
-import { settings } from '../core/settings';
+import { settings } from '../internal/platform/settings';
 import { controlH } from './tokens';
 import { view } from './viewport';
 

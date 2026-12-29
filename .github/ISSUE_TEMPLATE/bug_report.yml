@@ -1,0 +1,42 @@
+name: Bug report
+description: Report a gameplay, UI, online multiplayer, or offline PWA defect
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Mode / Area
+      options:
+        - Local play (vs AI)
+        - Interactive tutorial
+        - Online multiplayer room / matchmaking
+        - Mobile layout / touch input
+        - PWA / offline mode
+        - Self-hosting / Docker / server
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What happened and how to reproduce it
+      description: List the steps that led to the issue, what you expected, and what actually occurred.
+      placeholder: |
+        1. Start a 4-player match with ...
+        2. Drag card ... onto meld ...
+        3. Expected: ...
+        4. Actual: ...
+    validations:
+      required: true
+  - type: input
+    id: seed
+    attributes:
+      label: Match seed or version (optional)
+      description: Deals are deterministic per `?seed=` value. Include the app version or commit SHA if known.
+      placeholder: "?seed=42 · v1.13.0"
+  - type: input
+    id: environment
+    attributes:
+      label: Browser & device
+      placeholder: "Safari 18 on iPhone 15 (portrait) / Firefox 135 on Linux"
+    validations:
+      required: true

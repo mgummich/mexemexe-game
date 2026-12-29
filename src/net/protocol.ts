@@ -1,13 +1,13 @@
 /**
  * Shared wire protocol for online play. Pure module: no browser APIs, no
  * Node APIs — safe to import from both the client bundle and the server.
- * See docs/MULTIPLAYER.md for the design this implements.
+ * See docs/reference/multiplayer-protocol.md for the design this implements.
  */
 import { fnv1a } from '../rules/hash';
 import { SUITS, type Card, type GameState, type Meld, type ReasonCode, type RulesConfig } from '../rules/types';
 
 /** Bump when a client of the previous version would misread or be unable to use the new wire
- * shape. What each version changed is recorded once, in docs/MULTIPLAYER.md §4. */
+ * shape. What each version changed is recorded once, in docs/reference/multiplayer-protocol.md §4. */
 export const PROTOCOL_VERSION = 12;
 
 // ---------------------------------------------------------------------------
@@ -37,7 +37,7 @@ export const MIN_NAME_LENGTH = 2;
 export const NOT_NAME_CHARS = /[^\p{L}\p{N} ]|[\u115F\u1160\u3164\uFFA0]/gu;
 
 // ---------------------------------------------------------------------------
-// Error codes (docs/MULTIPLAYER.md §5)
+// Error codes (docs/reference/multiplayer-protocol.md §5)
 // ---------------------------------------------------------------------------
 
 /**
@@ -74,7 +74,7 @@ export const SERVER_ERROR_CODES = [
 export type ServerErrorCode = (typeof SERVER_ERROR_CODES)[number];
 
 // ---------------------------------------------------------------------------
-// Room settings (docs/MULTIPLAYER.md §7)
+// Room settings (docs/reference/multiplayer-protocol.md §7)
 // ---------------------------------------------------------------------------
 
 export const TIMER_MODES = ['off', 'casual', 'fast', 'blitz', 'timeattack', 'custom'] as const;
@@ -110,7 +110,7 @@ export interface RoomSettings {
   incrementMs: number;
   /**
    * Speed assistance. Each is disabled by its own zero — never one shared switch — so a room can
-   * always run one without the other (docs/specs/speed-modes-timing.md).
+   * always run one without the other (docs/reference/specs/speed-modes-timing.md).
    */
   panicMs: number;
   panicUses: number;
@@ -177,7 +177,7 @@ export type ReactionId = (typeof REACTIONS)[number];
 export const REACTION_COOLDOWN_MS = 3_000;
 
 // ---------------------------------------------------------------------------
-// Room visibility and discovery (docs/MULTIPLAYER.md §3d)
+// Room visibility and discovery (docs/reference/multiplayer-protocol.md §3d)
 // ---------------------------------------------------------------------------
 
 /**
@@ -225,7 +225,7 @@ export interface RoomListing {
 export const MAX_ROOM_LISTINGS = 20;
 
 // ---------------------------------------------------------------------------
-// Casual matchmaking queue (docs/MULTIPLAYER.md §3e)
+// Casual matchmaking queue (docs/reference/multiplayer-protocol.md §3e)
 // ---------------------------------------------------------------------------
 
 /**
@@ -275,7 +275,7 @@ export interface QueueStateMsg {
 }
 
 // ---------------------------------------------------------------------------
-// Party session (docs/MULTIPLAYER.md §3c)
+// Party session (docs/reference/multiplayer-protocol.md §3c)
 // ---------------------------------------------------------------------------
 
 /**
@@ -405,7 +405,7 @@ export function normalizeRoomSettings(raw: unknown): RoomSettings {
 }
 
 // ---------------------------------------------------------------------------
-// Redacted view (docs/MULTIPLAYER.md §2)
+// Redacted view (docs/reference/multiplayer-protocol.md §2)
 // ---------------------------------------------------------------------------
 
 /** One seat's entry in a GameView. `hand` is present only for the viewing seat. */
@@ -759,7 +759,7 @@ export interface RoomPlayerSummary {
   name: string;
   /** In a lobby this is "I am ready to play"; in the lobby a finished match recycled into, the
    * same bit *is* the rematch vote. One flag, because they are the same agreement — see
-   * docs/MULTIPLAYER.md §3c. Cleared for everyone when a match starts or the settings change. */
+   * docs/reference/multiplayer-protocol.md §3c. Cleared for everyone when a match starts or the settings change. */
   ready: boolean;
   connected: boolean;
   /** Matches this seat has won since it sat down. Room-session only: it is not persisted, not an
@@ -1180,7 +1180,7 @@ function isGameView(v: unknown): v is GameView {
  * rather than throw at `msg.type` or overwrite a live session key with garbage.
  *
  * The view itself is checked for shape and bounds, not re-derived: `viewProjectionProblem` (see
- * docs/MULTIPLAYER.md §5a) owns "can this view become a state", and the state digest owns
+ * docs/reference/multiplayer-protocol.md §5a) owns "can this view become a state", and the state digest owns
  * "does this view agree with ours". This function owns "is this a frame of the protocol at all".
  */
 export function parseServerMessage(raw: string): ServerMessage | null {

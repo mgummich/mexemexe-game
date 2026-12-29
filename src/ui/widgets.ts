@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { playSfx } from '../audio/sfx';
 import { PIXEL_FONT } from '../assets/compose-cards';
-import { settings } from '../core/settings';
+import { settings } from '../internal/platform/settings';
 import { ACTION, CHROME_GOLD, fitTextScale, LAYER, SURFACE, TEXT, TOUCH_TARGET } from './tokens';
 import { view } from './viewport';
 
@@ -97,7 +97,7 @@ interface PixelButtonOpts {
  *
  * A nine-slice keeps the four corners at their authored size and stretches only the middles. The
  * geometry is set in *texture* pixels and then scaled down by `TEXTURE_SCALE`, because the source
- * art is authored at `RENDER_SCALE` (docs/ART_DIRECTION.md, §Resolution policy) — scaling the
+ * art is authored at `RENDER_SCALE` (docs/reference/art-direction.md, §Resolution policy) — scaling the
  * object uniformly is what keeps the corners square.
  */
 const TEXTURE_SCALE = 3;

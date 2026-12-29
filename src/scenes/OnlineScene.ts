@@ -1,9 +1,9 @@
 import Phaser from 'phaser';
 import { setMusicContext } from '../audio/music';
-import { bus } from '../core/events';
-import { onAppVisible } from '../core/lifecycle';
-import { settings } from '../core/settings';
-import { isOffline, onConnectivityChange } from '../core/pwa';
+import { bus } from '../internal/platform/events';
+import { onAppVisible } from '../internal/platform/lifecycle';
+import { settings } from '../internal/platform/settings';
+import { isOffline, onConnectivityChange } from '../internal/platform/pwa';
 import { plural, t } from '../localization/i18n';
 import {
   forgetRoom, MAX_NAME_LENGTH, MIN_NAME_LENGTH, NetClient, readDisplayName, readRecentRooms,
@@ -18,8 +18,8 @@ import {
 import { coverBackground, cx, cy, panelW, vy, woodPanel } from '../ui/menu-layout';
 import { view } from '../ui/viewport';
 import { fontStyle, gotoScene, label, PixelButton } from '../ui/widgets';
-import { debugApi, type LobbyBox, type RenderedSeatRow } from '../verification/debug-api';
-import { lobbyDebugSurface } from '../verification/online-debug';
+import { debugApi, type LobbyBox, type RenderedSeatRow } from '../internal/verification/debug-api';
+import { lobbyDebugSurface } from '../internal/verification/online-debug';
 import { SURFACE, TEXT } from '../ui/tokens';
 
 /** Lobby preset cycle — one tap moves between the three answers a room of friends actually
@@ -1162,7 +1162,7 @@ export class OnlineScene extends Phaser.Scene {
     // A Speed room states its own terms: the personal clock and increment, and which assists it
     // grants. Perfect Rhythm and Adrenaline are deliberately absent — they are native to every
     // timed mode, and listing them as modifiers would read as if they could be switched off
-    // (docs/specs/speed-modes-timing.md).
+    // (docs/reference/specs/speed-modes-timing.md).
     const text =
       s.startClockMs > 0
         ? t('online.summarySpeed', {
@@ -1293,7 +1293,7 @@ export class OnlineScene extends Phaser.Scene {
 
   /** True once this room has finished at least one match: the lobby is then a *between-matches*
    * lobby, where a ready bit means "I want a rematch" rather than "I want to start". Same bit,
-   * different sentence — see docs/MULTIPLAYER.md §3c. */
+   * different sentence — see docs/reference/multiplayer-protocol.md §3c. */
   private betweenMatches(): boolean {
     return this.party.matches.length > 0;
   }

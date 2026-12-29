@@ -15,10 +15,10 @@ concurrency:
 jobs:
   # Which suites this change can possibly affect. Deliberately crude, because a wrong answer here
   # costs coverage: only two narrow shapes shrink the run, and everything else falls through to
-  # the full set (docs/TESTING.md, "Which gate runs when").
+  # the full set (docs/guides/testing.md, "Which gate runs when").
   #
   #   docs_only    - only Markdown, the roadmap status JSON or LICENSE changed. No code runs.
-  #   server_only  - only server/ and tests/server/ changed. Client rendering cannot move, so the
+  #   server_only  - only server/ and tests/integration/server/ changed. Client rendering cannot move, so the
   #                  browser rendering/layout/PWA suites have nothing to prove; the multiplayer
   #                  suite and the server image still run, because the server is what changed.
   #   otherwise    - everything, including any touch of src/, public/, index.html, a config file,
@@ -54,11 +54,11 @@ jobs:
           while IFS= read -r f; do
             [ -z "$f" ] && continue
             case "$f" in
-              *.md|docs/ROADMAP_STATUS.json|LICENSE) ;;
+              *.md|docs/llms.txt|docs/reference/roadmap-status.json|LICENSE) ;;
               *) docs_only=false ;;
             esac
             case "$f" in
-              server/*|tests/server/*|*.md|docs/ROADMAP_STATUS.json) ;;
+              server/*|tests/integration/server/*|*.md|docs/llms.txt|docs/reference/roadmap-status.json) ;;
               *) server_only=false ;;
             esac
           done <<< "$files"
@@ -71,14 +71,19 @@ jobs:
     name: Docs site builds
     needs: scope
     # Runs for *every* change, including documentation-only ones — the only job that does.
-    # `mkdocs build --strict` is what the Pages deploy runs, and a broken cross-document link
-    # fails it; before this job that failure could only be discovered after merging, by the
-    # deploy itself (it was, once: CONTRIBUTING.md is symlinked into docs/, so a link written
-    # relative to the repository root resolves nowhere inside the site).
+    # Validates doc-path/command/version drift (`docs-drift.test.ts`), runnable `examples/`, and
+    # `mkdocs build --strict` (matching `just docs-check`).
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: ./node_modules/.bin/vitest run tests/integration/docs-drift.test.ts
+      - run: ./node_modules/.bin/tsx examples/headless-match.ts
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
@@ -90,8 +95,7 @@ jobs:
   test:
     name: Lint, unit tests & build
     needs: scope
-    # Lint and the unit suites are cheap and cover the docs' own link and copy checks, so they run
-    # for everything except a pure documentation change.
+    # Format check, lint, unit/wire suites, runnable examples, and production build (`just check` + `build`).
     if: needs.scope.outputs.docs_only == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -99,7 +103,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy
+          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: server
@@ -108,8 +112,10 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
+      - run: cargo fmt --manifest-path server/Cargo.toml -- --check
       - run: npm run lint
       - run: npm run test
+      - run: ./node_modules/.bin/tsx examples/headless-match.ts
       - run: npm run build
 
   server-image:
@@ -119,7 +125,7 @@ jobs:
     runs-on: ubuntu-latest
     # The images were only ever built at release time, so a Dockerfile change was first exercised
     # by a deploy. This builds the server stage and proves the two things the image has to do:
-    # answer /health, and not be root while doing it (docs/THREAT_MODEL.md TM-16).
+    # answer /health, and not be root while doing it (docs/explanation/threat-model.md TM-16).
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -218,7 +224,7 @@ jobs:
       # no invert, so both still run daily on all three engines.
       - run: npm run test:multiplayer:chromium -- --shard=${{ matrix.shard }}/7 --workers=1
         env:
-          # Tests per shard, chosen by duration: docs/TESTING.md, "CI".
+          # Tests per shard, chosen by duration: docs/guides/testing.md, "CI".
           PWTEST_SHARD_WEIGHTS: '6:3:3:17:8:4:3'
       # The gate runs once, after every shard, so the evidence has to survive the runner. Staged
       # into one directory first: upload-artifact roots the artifact at the common prefix of the
@@ -302,7 +308,7 @@ jobs:
       # not rendering across engines.
       - run: npx playwright install --with-deps chromium
       # Builds, then serves dist/ — the service worker only registers in a production build
-      # (see src/core/pwa.ts). Covers offline reload, offline local/AI/tutorial play, the
+      # (see src/internal/platform/pwa.ts). Covers offline reload, offline local/AI/tutorial play, the
       # online-rooms-disabled-offline path, first install, and the update handover.
       - run: npm run verify:pwa
       - uses: actions/upload-artifact@v7
@@ -348,9 +354,9 @@ jobs:
       # (the cross job covers that).
       - run: npx playwright install --with-deps chromium
       - run: npm run build
-      - run: npx playwright test e2e/screenshot.spec.ts ${{ matrix.args }}
+      - run: npx playwright test -c tests/e2e/playwright.app.config.ts tests/e2e/app/screenshot.spec.ts ${{ matrix.args }}
         env:
-          # Tests per shard, chosen by duration: docs/TESTING.md, "CI".
+          # Tests per shard, chosen by duration: docs/guides/testing.md, "CI".
           PWTEST_SHARD_WEIGHTS: '48:56:38'
       # The log parts and every PNG this runner wrote, for the gate below.
       - name: Stage this part's evidence
@@ -425,7 +431,7 @@ jobs:
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run build
       # layout gate: canvas fits/centres on Chrome, Firefox, Safari and phone viewports
-      - run: npx playwright test -c playwright.cross.config.ts --shard=${{ matrix.shard }}/2
+      - run: npx playwright test -c tests/e2e/playwright.cross.config.ts --shard=${{ matrix.shard }}/2
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

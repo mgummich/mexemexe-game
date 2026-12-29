@@ -1,4 +1,4 @@
-import { settings } from '../core/settings';
+import { settings } from '../internal/platform/settings';
 
 /**
  * The timing bands every animation in the game picks from, with the easing that belongs to each.

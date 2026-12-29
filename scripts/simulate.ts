@@ -17,7 +17,7 @@
  * already passed `canConfirm`) dumps that game's replay so the exact match can be re-run with
  * `npm run replay run <file>`.
  *
- * Output follows WORKFLOW.md §1: one summary line on success, the failing seed and its replay
+ * Output follows docs/guides/workflow.md §1: one summary line on success, the failing seed and its replay
  * path on failure. `--json` additionally writes the machine-readable per-game rows that balance
  * work reads.
  *

@@ -10,32 +10,32 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
 
-use mexe_server::app::{ServerApp, ServerAppOptions};
-use mexe_server::config::{
-    load_config, Config, LogLevel, Mode, DEFAULT_DISCONNECT_GRACE_MS, DEFAULT_IDLE_TIMEOUT_MS,
-    DEFAULT_MAX_ROOMS,
-};
-use mexe_server::connections::{
-    attach_socket, client_ip, close_room_sockets, evict_seat, hit_flood, hit_join_limit,
-    hit_resync_limit, hit_address_window, move_socket, new_conn_state, origin_allowed,
-    prune_counters, reap_dead_sockets, Counter, Sock,
-};
-use mexe_server::display_name::display_name;
-use mexe_server::log::{error_fields, LogSink, Logger};
-use mexe_server::match_ledger::count_moved_table_cards;
-use mexe_server::matchmaking::{MatchQueue, MatchQueueDeps};
-use mexe_server::metrics::Counters;
-use mexe_server::protocol::{
+use mexe_server::domain::protocol::{
     digest_of_view, normalize_room_settings, state_hash, QueueTarget, ReactionId,
     RoomListingStatus, RoomVisibility, ServerErrorCode, SubmitTurnMeld, MAX_ROOM_LISTINGS,
     PRESET_CASUAL, PRESET_FAST, PROTOCOL_VERSION, REACTION_COOLDOWN_MS,
 };
-use mexe_server::rng::SeededRng;
-use mexe_server::rooms::{RoomManager, RoomManagerDeps, TurnOutcome};
-use mexe_server::rules::{
+use mexe_server::domain::rng::SeededRng;
+use mexe_server::domain::rules::{
     card_id, create_deck, create_new_game, deal_initial_hands, shuffle_deck, Card, Meld,
     PlayerConfig, ReasonCode, Suit, DEFAULT_RULES,
 };
+use mexe_server::matchmaking::{MatchQueue, MatchQueueDeps};
+use mexe_server::room::display_name::display_name;
+use mexe_server::room::match_ledger::count_moved_table_cards;
+use mexe_server::room::rooms::{RoomManager, RoomManagerDeps, TurnOutcome};
+use mexe_server::transport::app::{ServerApp, ServerAppOptions};
+use mexe_server::transport::config::{
+    load_config, Config, LogLevel, Mode, DEFAULT_DISCONNECT_GRACE_MS, DEFAULT_IDLE_TIMEOUT_MS,
+    DEFAULT_MAX_ROOMS,
+};
+use mexe_server::transport::connections::{
+    attach_socket, client_ip, close_room_sockets, evict_seat, hit_address_window, hit_flood,
+    hit_join_limit, hit_resync_limit, move_socket, new_conn_state, origin_allowed, prune_counters,
+    reap_dead_sockets, Counter, Sock,
+};
+use mexe_server::transport::log::{error_fields, LogSink, Logger};
+use mexe_server::transport::metrics::Counters;
 
 // ---------------------------------------------------------------------------
 // Helpers & FakeSocket
@@ -214,20 +214,37 @@ fn config_defaults_and_validation() {
     assert!(cfg.banned_ips.is_empty());
     assert!(cfg.allowed_origins.is_empty());
 
-    assert!(load_config(&env_of(&[("PORT", "nope")])).unwrap_err().0.contains("PORT"));
-    assert!(load_config(&env_of(&[("PORT", "80.5")])).unwrap_err().0.contains("PORT"));
-    assert!(load_config(&env_of(&[("PORT", "-1")])).unwrap_err().0.contains("PORT"));
-    assert!(load_config(&env_of(&[("MEXE_ENV", "prod")])).unwrap_err().0.contains("MEXE_ENV"));
+    assert!(load_config(&env_of(&[("PORT", "nope")]))
+        .unwrap_err()
+        .0
+        .contains("PORT"));
+    assert!(load_config(&env_of(&[("PORT", "80.5")]))
+        .unwrap_err()
+        .0
+        .contains("PORT"));
+    assert!(load_config(&env_of(&[("PORT", "-1")]))
+        .unwrap_err()
+        .0
+        .contains("PORT"));
+    assert!(load_config(&env_of(&[("MEXE_ENV", "prod")]))
+        .unwrap_err()
+        .0
+        .contains("MEXE_ENV"));
     assert_eq!(
         load_config(&env_of(&[("NODE_ENV", "test")])).unwrap().mode,
         Mode::Development
     );
-    assert!(load_config(&env_of(&[("MEXE_ENV", "production"), ("MEXE_TEST_SEED", "42")]))
-        .unwrap_err()
-        .0
-        .contains("MEXE_TEST_SEED"));
+    assert!(load_config(&env_of(&[
+        ("MEXE_ENV", "production"),
+        ("MEXE_TEST_SEED", "42")
+    ]))
+    .unwrap_err()
+    .0
+    .contains("MEXE_TEST_SEED"));
     assert_eq!(
-        load_config(&env_of(&[("MEXE_TEST_SEED", "42")])).unwrap().test_seed,
+        load_config(&env_of(&[("MEXE_TEST_SEED", "42")]))
+            .unwrap()
+            .test_seed,
         Some(42)
     );
     assert!(load_config(&env_of(&[("MEXE_METRICS_TOKEN", "short")])).is_err());
@@ -245,7 +262,10 @@ fn config_defaults_and_validation() {
     assert_eq!(
         load_config(&env_of(&[
             ("MEXE_ENV", "production"),
-            ("MEXE_ALLOWED_ORIGINS", "https://mexe.example/, http://localhost:5173 ,"),
+            (
+                "MEXE_ALLOWED_ORIGINS",
+                "https://mexe.example/, http://localhost:5173 ,"
+            ),
         ]))
         .unwrap()
         .allowed_origins,
@@ -415,11 +435,17 @@ fn connections_registry_budgets_origin_and_proxy_ip() {
     assert!(!hit_resync_limit(&mut rst, 10_001, 5, 10_000));
 
     // Origin
-    let allowed = vec!["https://mexe.example".to_owned(), "http://localhost:5173".to_owned()];
+    let allowed = vec![
+        "https://mexe.example".to_owned(),
+        "http://localhost:5173".to_owned(),
+    ];
     assert!(origin_allowed(Some("https://mexe.example/"), &allowed));
     assert!(!origin_allowed(Some("https://evil.example"), &allowed));
     assert!(origin_allowed(None, &allowed));
-    assert!(origin_allowed(Some("https://anything.example"), &["*".to_owned()]));
+    assert!(origin_allowed(
+        Some("https://anything.example"),
+        &["*".to_owned()]
+    ));
 
     // Heartbeat liveness
     let live = FakeSock::new();
@@ -432,10 +458,7 @@ fn connections_registry_budgets_origin_and_proxy_ip() {
     // Proxy-aware clientIp
     const PEER: IpAddr = IpAddr::V4(Ipv4Addr::new(203, 0, 113, 9));
     assert_eq!(client_ip(PEER, Some("1.2.3.4"), 0), "203.0.113.9");
-    assert_eq!(
-        client_ip(PEER, Some("9.9.9.9, 70.0.0.1"), 1),
-        "70.0.0.1"
-    );
+    assert_eq!(client_ip(PEER, Some("9.9.9.9, 70.0.0.1"), 1), "70.0.0.1");
     assert_eq!(
         client_ip(PEER, Some("9.9.9.9, 70.0.0.1, 10.0.0.2"), 2),
         "70.0.0.1"
@@ -445,14 +468,8 @@ fn connections_registry_budgets_origin_and_proxy_ip() {
         "2001:db8::/64"
     );
     assert_eq!(client_ip(PEER, Some("::ffff:70.0.0.1"), 1), "70.0.0.1");
-    assert_eq!(
-        client_ip(PEER, Some("70.0.0.1:51234"), 1),
-        "70.0.0.1"
-    );
-    assert_eq!(
-        client_ip(PEER, Some("not-an-ip"), 1),
-        "203.0.113.9"
-    );
+    assert_eq!(client_ip(PEER, Some("70.0.0.1:51234"), 1), "70.0.0.1");
+    assert_eq!(client_ip(PEER, Some("not-an-ip"), 1), "203.0.113.9");
 }
 
 // ---------------------------------------------------------------------------
@@ -494,7 +511,10 @@ fn matchmaking_queue_groups_expiry_restore_and_handoff() {
     let groups = q.take_groups();
     assert_eq!(groups.len(), 1);
     assert_eq!(
-        groups[0].iter().map(|e| e.token.clone()).collect::<Vec<_>>(),
+        groups[0]
+            .iter()
+            .map(|e| e.token.clone())
+            .collect::<Vec<_>>(),
         vec![a.token, b.token, c.token]
     );
     assert_eq!(q.size(), 1);
@@ -574,7 +594,8 @@ fn room_lifecycle_discovery_party_reconnect_and_speed_timers() {
         RoomVisibility::Private
     );
     assert!(mgr.list_default_rooms().is_empty());
-    mgr.set_visibility(&c1.code, 0, RoomVisibility::Listed).unwrap();
+    mgr.set_visibility(&c1.code, 0, RoomVisibility::Listed)
+        .unwrap();
     assert_eq!(
         mgr.list_default_rooms()[0].status,
         RoomListingStatus::Waiting
@@ -600,7 +621,8 @@ fn room_lifecycle_discovery_party_reconnect_and_speed_timers() {
     // Listing cap
     for i in 0..(MAX_ROOM_LISTINGS + 4) {
         let cr = mgr.create_room(&format!("H{i}")).unwrap();
-        mgr.set_visibility(&cr.code, 0, RoomVisibility::Listed).unwrap();
+        mgr.set_visibility(&cr.code, 0, RoomVisibility::Listed)
+            .unwrap();
     }
     assert_eq!(mgr.list_default_rooms().len(), MAX_ROOM_LISTINGS);
 
@@ -633,7 +655,10 @@ fn room_lifecycle_discovery_party_reconnect_and_speed_timers() {
             1,
             &[SubmitTurnMeld {
                 id: "m1".into(),
-                card_ids: vec![st.players[0].hand[0].id.clone(), st.players[1].hand[0].id.clone()],
+                card_ids: vec![
+                    st.players[0].hand[0].id.clone(),
+                    st.players[1].hand[0].id.clone()
+                ],
             }]
         )
         .unwrap(),
@@ -722,7 +747,10 @@ fn room_lifecycle_discovery_party_reconnect_and_speed_timers() {
     let stalled = pmgr.advance_stalled_turns(None);
     assert_eq!(stalled.len(), 1);
     assert_eq!(stalled[0].breath, Some(1));
-    assert_eq!(pmgr.get_view(&room.code, 0).unwrap().debt_ms, vec![0, 20_000]);
+    assert_eq!(
+        pmgr.get_view(&room.code, 0).unwrap().debt_ms,
+        vec![0, 20_000]
+    );
     pmgr.draw_end_turn(&room.code, 1, 2).unwrap();
     assert_eq!(pmgr.get_view(&room.code, 0).unwrap().debt_ms[1], 17_000);
 }
@@ -742,10 +770,17 @@ fn a_production_deal_cannot_be_rebuilt_from_a_seed() {
         let state = mgr.get_room(&room.code).unwrap().1.unwrap();
 
         let configs: Vec<PlayerConfig> = ["Alice", "Bob"]
-            .map(|name| PlayerConfig { name: name.into(), is_ai: false, ai_type: None })
+            .map(|name| PlayerConfig {
+                name: name.into(),
+                is_ai: false,
+                ai_type: None,
+            })
             .to_vec();
         let reseeded = create_new_game(state.seed, &configs, DEFAULT_RULES).unwrap();
-        assert_ne!(state.draw_pile, reseeded.draw_pile, "the recorded seed rebuilds the deal");
+        assert_ne!(
+            state.draw_pile, reseeded.draw_pile,
+            "the recorded seed rebuilds the deal"
+        );
 
         let mut ids: Vec<String> = state
             .players
@@ -754,7 +789,10 @@ fn a_production_deal_cannot_be_rebuilt_from_a_seed() {
             .chain(&state.draw_pile)
             .map(|c| c.id.clone())
             .collect();
-        let mut full: Vec<String> = create_deck(DEFAULT_RULES).into_iter().map(|c| c.id).collect();
+        let mut full: Vec<String> = create_deck(DEFAULT_RULES)
+            .into_iter()
+            .map(|c| c.id)
+            .collect();
         ids.sort_unstable();
         full.sort_unstable();
         assert_eq!(ids, full, "every card dealt exactly once");
@@ -812,7 +850,11 @@ fn server_app_admission_dispatch_deadlines_and_room_crash() {
         app.handle_raw_message(ws, &body.to_string());
     };
 
-    send(&mut app, &a, json!({ "type": "create_room", "name": "SecretAlice" }));
+    send(
+        &mut app,
+        &a,
+        json!({ "type": "create_room", "name": "SecretAlice" }),
+    );
     let code = a.of_type("room_joined")[0]["code"]
         .as_str()
         .unwrap()
@@ -821,13 +863,21 @@ fn server_app_admission_dispatch_deadlines_and_room_crash() {
         .as_str()
         .unwrap()
         .to_owned();
-    send(&mut app, &b, json!({ "type": "join_room", "code": code, "name": "SecretBruno" }));
+    send(
+        &mut app,
+        &b,
+        json!({ "type": "join_room", "code": code, "name": "SecretBruno" }),
+    );
     let tok_b = b.of_type("room_joined")[0]["token"]
         .as_str()
         .unwrap()
         .to_owned();
 
-    send(&mut app, &a, json!({ "type": "set_room_settings", "settings": { "timerMode": "fast" } }));
+    send(
+        &mut app,
+        &a,
+        json!({ "type": "set_room_settings", "settings": { "timerMode": "fast" } }),
+    );
     send(&mut app, &a, json!({ "type": "ready", "ready": true }));
     send(&mut app, &b, json!({ "type": "ready", "ready": true }));
     send(&mut app, &a, json!({ "type": "start_game" }));
@@ -868,7 +918,15 @@ fn server_app_admission_dispatch_deadlines_and_room_crash() {
         sink.out.lock().unwrap().join("\n"),
         sink.err.lock().unwrap().join("\n")
     );
-    for secret in ["SecretAlice", "SecretBruno", &code, &tok_a, &tok_b, "10.0.0.1", "10.0.0.2"] {
+    for secret in [
+        "SecretAlice",
+        "SecretBruno",
+        &code,
+        &tok_a,
+        &tok_b,
+        "10.0.0.1",
+        "10.0.0.2",
+    ] {
         assert!(!all_logs.contains(secret));
     }
     assert!(all_logs.contains("\"event\":\"room_crashed\""));
@@ -963,8 +1021,15 @@ fn room_code_guessing_is_bounded_per_address_across_sockets() {
 
     let host = FakeSock::new();
     assert!(app.admit_connection(host.clone(), "10.0.0.1"));
-    send_msg(&mut app, &host, json!({ "type": "create_room", "name": "Host" }));
-    let code = host.of_type("room_joined")[0]["code"].as_str().unwrap().to_owned();
+    send_msg(
+        &mut app,
+        &host,
+        json!({ "type": "create_room", "name": "Host" }),
+    );
+    let code = host.of_type("room_joined")[0]["code"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     let join = json!({ "type": "join_room", "code": code, "name": "Guest" });
 
     let mut answered = 0;
@@ -972,7 +1037,11 @@ fn room_code_guessing_is_bounded_per_address_across_sockets() {
         let guesser = FakeSock::new();
         assert!(app.admit_connection(guesser.clone(), "10.0.0.2"));
         for _ in 0..12 {
-            send_msg(&mut app, &guesser, json!({ "type": "join_room", "code": "ZZZZZ", "name": "x" }));
+            send_msg(
+                &mut app,
+                &guesser,
+                json!({ "type": "join_room", "code": "ZZZZZ", "name": "x" }),
+            );
         }
         answered += guesser
             .of_type("error")
@@ -981,7 +1050,10 @@ fn room_code_guessing_is_bounded_per_address_across_sockets() {
             .count();
         app.handle_disconnect(&guesser);
     }
-    assert!(answered <= 30, "{answered} guesses answered for one address");
+    assert!(
+        answered <= 30,
+        "{answered} guesses answered for one address"
+    );
 
     // Over budget even a right code goes unanswered, or each new socket would still test one.
     let blocked = FakeSock::new();
@@ -1024,7 +1096,11 @@ fn ban_entries_must_be_addresses_and_cover_an_ipv6_network() {
         ("203.0.113.8", true),
     ] {
         let key = client_ip(peer.parse().unwrap(), None, 0);
-        assert_eq!(app.admit_connection(FakeSock::new(), &key), admitted, "{peer}");
+        assert_eq!(
+            app.admit_connection(FakeSock::new(), &key),
+            admitted,
+            "{peer}"
+        );
     }
 }
 
@@ -1034,11 +1110,19 @@ fn an_idle_lobby_closes_even_while_a_tab_stays_connected() {
     let mut app = test_app(&[("MEXE_IDLE_TIMEOUT_MS", "60000")], &clock);
     let host = FakeSock::new();
     assert!(app.admit_connection(host.clone(), "10.0.0.1"));
-    send_msg(&mut app, &host, json!({ "type": "create_room", "name": "Host" }));
+    send_msg(
+        &mut app,
+        &host,
+        json!({ "type": "create_room", "name": "Host" }),
+    );
 
     // Someone using the lobby keeps it; a tab that only answers pings does not.
     clock.fetch_add(50_000, Ordering::Relaxed);
-    send_msg(&mut app, &host, json!({ "type": "reaction", "reaction": "nice" }));
+    send_msg(
+        &mut app,
+        &host,
+        json!({ "type": "reaction", "reaction": "nice" }),
+    );
     clock.fetch_add(50_000, Ordering::Relaxed);
     app.sweep();
     assert_eq!(app.rooms.room_count(), 1);
@@ -1050,7 +1134,11 @@ fn an_idle_lobby_closes_even_while_a_tab_stays_connected() {
 
     // The socket is free again, not pointing at a room that is gone.
     assert!(host.is_open());
-    send_msg(&mut app, &host, json!({ "type": "create_room", "name": "Host" }));
+    send_msg(
+        &mut app,
+        &host,
+        json!({ "type": "create_room", "name": "Host" }),
+    );
     assert_eq!(host.of_type("room_joined").len(), 2);
 }
 
@@ -1075,7 +1163,10 @@ fn sweep_removes_a_room_once_everyone_is_past_the_grace_window() {
     assert!(mgr.sweep().is_empty(), "the grace window is still open");
     clock.fetch_add(1, Ordering::Relaxed);
     assert_eq!(mgr.sweep(), vec![dropped.code.clone()]);
-    assert_eq!(mgr.reconnect(&dropped.token), Err(ServerErrorCode::InvalidToken));
+    assert_eq!(
+        mgr.reconnect(&dropped.token),
+        Err(ServerErrorCode::InvalidToken)
+    );
     assert!(mgr.get_room_info(&kept.code).is_some());
 }
 
@@ -1131,7 +1222,10 @@ fn panic_extends_only_the_active_seats_turn_and_only_as_often_as_granted() {
     clock.fetch_add(settings.turn_ms + 4_999, Ordering::Relaxed);
     assert!(mgr.advance_stalled_turns(None).is_empty());
     clock.fetch_add(1, Ordering::Relaxed);
-    assert!(!mgr.use_panic_button(&code, 0), "an expired turn cannot be bought back");
+    assert!(
+        !mgr.use_panic_button(&code, 0),
+        "an expired turn cannot be bought back"
+    );
     assert_eq!(mgr.advance_stalled_turns(None)[0].timed_out, Some(0));
 }
 
@@ -1146,7 +1240,11 @@ fn last_breath_gives_one_more_window_then_the_turn_is_lost() {
     clock.fetch_add(settings.turn_ms, Ordering::Relaxed);
     let breath = mgr.advance_stalled_turns(None);
     assert_eq!((breath[0].breath, breath[0].timed_out), (Some(0), None));
-    assert_eq!(mgr.get_room(&code).unwrap().0, 1, "the turn has not moved on");
+    assert_eq!(
+        mgr.get_room(&code).unwrap().0,
+        1,
+        "the turn has not moved on"
+    );
 
     clock.fetch_add(2_999, Ordering::Relaxed);
     assert!(mgr.advance_stalled_turns(None).is_empty());
@@ -1211,7 +1309,10 @@ fn check_soak_invariants(
     assert_eq!(view_seats, expected_dealt);
     assert_eq!(
         view.seat as usize,
-        view.seats.iter().position(|&s| s == members[0].seat).unwrap()
+        view.seats
+            .iter()
+            .position(|&s| s == members[0].seat)
+            .unwrap()
     );
     assert_eq!(view.active_seat, state.active_player_index);
 }

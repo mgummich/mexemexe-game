@@ -10,7 +10,7 @@ import {
   DEFAULT_CARD_BACK,
   DEFAULT_TABLE_THEME,
   TABLE_THEME_IDS,
-} from '../core/persistence';
+} from '../internal/platform/persistence';
 
 export { DEFAULT_AVATAR, DEFAULT_CARD_BACK, DEFAULT_TABLE_THEME };
 

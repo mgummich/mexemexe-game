@@ -6,21 +6,21 @@ use std::io::{self, BufRead, Write};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use mexe_server::display_name::display_name;
-use mexe_server::hash::fnv1a;
-use mexe_server::protocol::{
+use mexe_server::domain::hash::fnv1a;
+use mexe_server::domain::protocol::{
     build_view, normalize_room_settings, parse_client_message, RoomSettings, SubmitTurnMeld,
 };
-use mexe_server::rng::SeededRng;
-use mexe_server::rules::{
+use mexe_server::domain::rng::SeededRng;
+use mexe_server::domain::rules::{
     analyze_meld, apply_confirmed_turn, can_confirm_turn, cards_conserved, create_new_game,
     draft_from_card_ids, draw_and_end_turn, serialize_game_state, sort_meld_cards, Card,
     ConfirmResult, DraftState, GameState, MeldAnalysis, PlayerConfig, RulesConfig,
 };
-use mexe_server::timing::{
+use mexe_server::domain::timing::{
     assist_state_for, borrow_time, enter_last_breath, expired, grant_bonus, ms_left, spend_clock,
     start_turn, use_freeze, use_panic, AssistState, Assists, TurnClock,
 };
+use mexe_server::room::display_name::display_name;
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]

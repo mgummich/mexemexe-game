@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy
+          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: server
@@ -28,8 +28,10 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
+      - run: cargo fmt --manifest-path server/Cargo.toml -- --check
       - run: npm run lint
       - run: npm run test
+      - run: ./node_modules/.bin/tsx examples/headless-match.ts
       - run: npm run build
 
       - name: Check the tag matches package.json
@@ -61,7 +63,7 @@ jobs:
   # The web image is the static game. VITE_WS_URL is baked at build time and
   # left empty here, so this image plays offline and talks to a same-host
   # server; point it at your own wss:// endpoint by building locally (see
-  # docs/SELF_HOSTING.md).
+  # docs/guides/self-hosting.md).
   images:
     needs: release
     runs-on: ${{ matrix.runner }}

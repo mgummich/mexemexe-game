@@ -81,7 +81,7 @@ export type ReasonCode =
   | 'reason.jokerUnassignable'
   | 'reason.tooManyJokers'
   | 'reason.runWrap'
-  // Network-only reasons (server validation path, see docs/MULTIPLAYER.md §5)
+  // Network-only reasons (server validation path, see docs/reference/multiplayer-protocol.md §5)
   | 'reason.notYourTurn'
   | 'reason.staleRevision'
   | 'reason.alreadySubmitted'

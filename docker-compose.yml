@@ -19,7 +19,7 @@ services:
       options:
         # Bounded on purpose: container logs are the only place server output lands, and an
         # unbounded json-file grows until the disk does. ~7 days of normal traffic fits well
-        # inside 30 MB; see docs/OBSERVABILITY_PRIVACY.md.
+        # inside 30 MB; see docs/explanation/observability-and-privacy.md.
         max-size: "10m"
         max-file: "3"
 
@@ -30,10 +30,10 @@ services:
       target: server
     environment:
       # Production mode also makes the server refuse to start if MEXE_TEST_SEED
-      # ever leaks into the environment (see docs/OPERATIONS.md).
+      # ever leaks into the environment (see docs/guides/operations.md).
       MEXE_ENV: production
       # Unset by default, which leaves /metrics returning 404 in production. Set it (>=16 chars)
-      # to enable scraping; the monitoring profile needs it. See docs/OBSERVABILITY_PRIVACY.md.
+      # to enable scraping; the monitoring profile needs it. See docs/explanation/observability-and-privacy.md.
       MEXE_METRICS_TOKEN: ${MEXE_METRICS_TOKEN:-}
       # Browser origins allowed to open a WebSocket, comma-separated — your site's own
       # origin(s). `*` accepts any origin, which is the right answer only when the server is
@@ -76,11 +76,11 @@ services:
       # accumulates without a reason to keep it.
       - --storage.tsdb.retention.time=30d
     volumes:
-      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
       # The metrics bearer token, same value as MEXE_METRICS_TOKEN. Git-ignored; see
-      # docs/OBSERVABILITY_PRIVACY.md for the one command that creates both.
-      - ./monitoring/metrics_token:/etc/prometheus/metrics_token:ro
+      # docs/explanation/observability-and-privacy.md for the one command that creates both.
+      - ./deploy/monitoring/metrics_token:/etc/prometheus/metrics_token:ro
       - prometheus-data:/prometheus
     ports:
       - "9090:9090"
@@ -103,9 +103,9 @@ services:
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
     volumes:
-      - ./monitoring/grafana_password:/run/secrets/grafana_password:ro
-      - ./monitoring/grafana:/etc/grafana/provisioning:ro
-      - ./monitoring/dashboard.json:/var/lib/grafana/dashboards/mexemexe.json:ro
+      - ./deploy/monitoring/grafana_password:/run/secrets/grafana_password:ro
+      - ./deploy/monitoring/grafana:/etc/grafana/provisioning:ro
+      - ./deploy/monitoring/dashboard.json:/var/lib/grafana/dashboards/mexemexe.json:ro
       - grafana-data:/var/lib/grafana
     ports:
       - "3000:3000"

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-label="MEXEMEXE! — Arruma. Desarruma. Bate.">
+  <defs>
+    <radialGradient id="table-felt" cx="50%" cy="46%" r="65%">
+      <stop offset="0%" stop-color="#1e6b4b"/>
+      <stop offset="65%" stop-color="#124732"/>
+      <stop offset="100%" stop-color="#0b2a1d"/>
+    </radialGradient>
+    <linearGradient id="title-gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffe494"/>
+      <stop offset="100%" stop-color="#eea51e"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="640" fill="url(#table-felt)"/>
+  <rect x="28" y="28" width="1224" height="584" rx="20" fill="none" stroke="#f6c453" stroke-opacity="0.35" stroke-width="3"/>
+  <!-- Sample 3-card run meld -->
+  <g transform="translate(476,88)">
+    <rect x="0" y="8" width="96" height="136" rx="10" fill="#fff8ea" stroke="#1d140f" stroke-width="4" transform="rotate(-8 48 76)"/>
+    <text x="16" y="42" font-family="ui-monospace, Menlo, monospace" font-size="26" font-weight="900" fill="#c73228" transform="rotate(-8 48 76)">7♥</text>
+    <rect x="112" y="0" width="96" height="136" rx="10" fill="#fff8ea" stroke="#1d140f" stroke-width="4"/>
+    <text x="128" y="36" font-family="ui-monospace, Menlo, monospace" font-size="26" font-weight="900" fill="#c73228">8♥</text>
+    <rect x="224" y="8" width="96" height="136" rx="10" fill="#fff8ea" stroke="#1d140f" stroke-width="4" transform="rotate(8 272 76)"/>
+    <text x="238" y="42" font-family="ui-monospace, Menlo, monospace" font-size="26" font-weight="900" fill="#eea51e" transform="rotate(8 272 76)">★J</text>
+  </g>
+  <text x="644" y="356" text-anchor="middle" font-family="ui-monospace, 'JetBrains Mono', Menlo, monospace" font-size="108" font-weight="900" letter-spacing="6" fill="#091d14">MEXEMEXE!</text>
+  <text x="640" y="350" text-anchor="middle" font-family="ui-monospace, 'JetBrains Mono', Menlo, monospace" font-size="108" font-weight="900" letter-spacing="6" fill="url(#title-gold)">MEXEMEXE!</text>
+  <text x="640" y="410" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="30" font-weight="600" letter-spacing="5" fill="#f5efe3">ARRUMA · DESARRUMA · BATE</text>
+  <text x="640" y="476" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="24" fill="#cfe5d7">Pixel-art Brazilian table-manipulation card game · Offline PWA + Rust Room Server</text>
+  <rect x="350" y="516" width="580" height="48" rx="24" fill="#0b2419" stroke="#f6c453" stroke-opacity="0.45" stroke-width="2"/>
+  <text x="640" y="547" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="18" font-weight="700" fill="#ffe082">TypeScript · Phaser 4 · Rust (axum) · Zero Telemetry · MIT</text>
+</svg>
