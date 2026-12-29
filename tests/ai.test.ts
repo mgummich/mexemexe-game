@@ -957,13 +957,6 @@ describe('AI difficulty', () => {
 });
 
 /**
- * Phase 43 — the observation boundary. INV-A2 used to be a convention ("the search only reads
- * `players[active].hand`"), checked by showing that two states differing in an opponent's hand
- * decide the same. It is structural now: the hidden halves are not in the object the engine is
- * given, and only `observeForAi` can build that object, so handing an engine authoritative state
- * does not type-check.
- */
-/**
  * A strategy regression — the search stops finding the plays it used to — breaks nothing that the
  * legality, determinism and personality tests can see: every move stays legal, reproducible and
  * in character, the AI is just worse. The guard is an outcome threshold rather than a recorded

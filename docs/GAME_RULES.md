@@ -91,7 +91,7 @@ Spending heats the seat; the ceiling is a two-turn lockout. Running out of clock
 left ends the match for that seat. See `docs/specs/speed-modes-timing.md`.
 
 Online, the
-*server* owns the timer (Casual / Fast / Blitz / Off presets, or the host-only CUSTOM
+*server* owns the timer (Casual / Fast / Blitz / Time Attack / Off presets, or the host-only CUSTOM
 screen behind them, picked by the host and frozen at match start — see
 [MULTIPLAYER.md](MULTIPLAYER.md) §7b). Expiry runs `timerExpireTurn`: discard whatever draft was
 in progress, draw one card, end the turn. Because a Mexe draft never leaves the client until
@@ -124,10 +124,11 @@ missing. Cards *you* played this turn can still be pulled back until you confirm
 
 ## Where validation happens
 
-`analyzeMeld` and `canConfirmTurn` in `src/rules/rules.ts` are the only implementations of these
-rules. The client uses them to gate the FEITO button and to explain invalid melds; in an online
-game the **server** calls the same functions on the submitted table before accepting anything, so
-a client cannot confirm a turn the server would reject, and the two can never drift apart. See
+`analyzeMeld` and `canConfirmTurn` in `src/rules/rules.ts` are the canonical legality authority,
+mirrored in `server/src/rules.rs` and held equal by `tests/rules-rust-parity.test.ts`. The client
+uses `src/rules/rules.ts` to gate the FEITO button and explain invalid melds; in an online game
+the **server** runs the mirrored validators on the submitted table before accepting anything, so
+a client cannot confirm a turn the server would reject, and the two cannot drift apart. See
 [MULTIPLAYER.md](MULTIPLAYER.md).
 
 ## Configuration defaults

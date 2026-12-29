@@ -11,7 +11,7 @@ import {
 } from '../net/client';
 import { LobbyMachine, type LobbyEffect, type LobbyPhase } from '../net/lobby';
 import {
-  CUSTOM_BOUNDS, MAX_SEATS, QUEUE_TARGETS, REACTION_COOLDOWN_MS, REACTIONS, ROOM_CODE_LENGTH, TIMER_PRESETS,
+  CUSTOM_BOUNDS, MAX_SEATS, NOT_NAME_CHARS, QUEUE_TARGETS, REACTION_COOLDOWN_MS, REACTIONS, ROOM_CODE_LENGTH, TIMER_PRESETS,
   type ActivityEvent, type GameView, type PartyState, type QueueTarget, type ReactionId,
   type RoomListing, type RoomPlayerSummary, type RoomSettings, type RoomVisibility, type TimerMode,
 } from '../net/protocol';
@@ -93,7 +93,7 @@ function sanitizeCode(raw: string): string {
  * lookalike control characters, nothing that could impersonate the game's own UI text. */
 function sanitizeName(raw: string): string {
   // Code points, not UTF-16 units, so an astral letter is never cut into a lone surrogate.
-  return Array.from(raw.replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' '))
+  return Array.from(raw.replace(NOT_NAME_CHARS, '').replace(/\s+/g, ' '))
     .slice(0, MAX_NAME_LENGTH)
     .join('');
 }
@@ -402,7 +402,7 @@ export class OnlineScene extends Phaser.Scene {
     this.unsubs.push(
       this.client.onStatus((s, reason) => {
         this.status = s;
-        this.runEffects(this.lobby.status(s, reason));
+        this.runEffects(this.lobby.status(s, reason, this.client.hasSession()));
         this.rebuild();
       }),
       this.client.on('room_joined', (msg) => {
@@ -684,8 +684,7 @@ export class OnlineScene extends Phaser.Scene {
   /**
    * The single join path behind every entrance — typed code, invite link, recent room, browser
    * card. One place, so the client can never treat a discovered room as a different kind of join
-   * than a typed one: the server validates lifecycle, capacity and seat ownership identically,
-   * and a live session token has already reclaimed its seat before any of this runs.
+   * than a typed one: the server validates lifecycle, capacity and seat ownership identically.
    */
   private joinCode(code: string, name?: string): void {
     this.lobby.joinStarted(code);
@@ -854,8 +853,6 @@ export class OnlineScene extends Phaser.Scene {
     this.collectFocusables();
   }
 
-  /** ONLINE-22: the entry screen says who you will show up as before you commit to a room, and
-   * lets you change it there — an identity you can see is worth more than one you have to guess. */
   /**
    * Online home. One vertical stack, in the order a returning player wants it: the room they
    * were just in, then making a new one, then the two ways into someone else's.
@@ -1150,12 +1147,6 @@ export class OnlineScene extends Phaser.Scene {
     });
   }
 
-  /**
-   * One line with everything the seats agreed to play under. The host taps it to cycle the timer
-   * preset; everyone else reads it. Nothing here applies a setting — the tap sends a proposal and
-   * the server's `room_state` answer is what redraws this line, so host and guests can never show
-   * different terms.
-   */
   /** Which assists this room grants, as a short list — or "none", which is a term too. */
   private assistSummary(s: RoomSettings): string {
     const on: string[] = [];
@@ -1386,8 +1377,6 @@ export class OnlineScene extends Phaser.Scene {
     }
   }
 
-  /** ONLINE-21: four preset things to say, and nothing else — no free text to moderate. The
-   * server owns the real cooldown; this only greys the row out so the tap feels answered. */
   /**
    * Who can *find* this room, stated in words rather than by a colour or an icon — and, for the
    * host, the control that changes it.

@@ -4,9 +4,10 @@ MEXEMEXE! is a static web game: the offline single-player game is all client-sid
 with saves in the player's browser (localStorage). Hosting it means serving the
 built files.
 
-The **online alpha** (2-player private rooms) additionally needs the small
-WebSocket server in `server/`. It is optional — the game works fully with that
-service stopped or never started; only the `ONLINE (ALFA)` menu path uses it.
+The **online alpha** (2–4-player private and listed rooms plus casual Quick Match)
+additionally needs the small WebSocket server in `server/`. It is optional — the game
+works fully with that service stopped or never started; only the `SALA ONLINE` /
+`ONLINE ROOM` menu path uses it.
 
 ## Quick start (Docker)
 
@@ -35,7 +36,7 @@ unprivileged nginx, `server` as a static Rust binary on `scratch`).
   `--no-deps` is needed because `mexe` waits for `mexe-server` to report healthy
   (`depends_on: condition: service_healthy`) and would otherwise start it too.
 - Server health check: `curl http://localhost:8787/health` →
-  `{"ok":true,"uptimeSec":142,"rooms":3,"connections":7,"protocol":3}`.
+  `{"ok":true,"uptimeSec":142,"rooms":3,"connections":7,"queued":0,"protocol":12}`.
 
 ## Which compose file to use
 
@@ -263,15 +264,15 @@ npm run server        # listens on :8787, PORT= to override
   those headers over — and do not let a proxy add a second
   `Content-Security-Policy`, because two policies are intersected and the
   strictest one wins, usually by breaking the game.
-- The `server` image runs as the unprivileged `node` user. It binds 8787 and
-  writes nothing to disk, so it needs nothing more; if you change the port, keep
-  it above 1024.
+- The `server` image is built `FROM scratch` and runs unprivileged as uid/gid
+  `65532:65532`. It binds 8787 and writes nothing to disk, so it needs nothing
+  more; if you change the port, keep it above 1024.
 - The shipped compose files bound request floods: nginx takes 100 r/s per source
   (burst 300) and the Traefik files add per-client limits on the page and the
   WebSocket handshake. Behind your own proxy, apply the same limits there and
   set `MEXE_TRUSTED_PROXY_HOPS` so the server sees client addresses, not the
   proxy's. To bar an abusive client after an out-of-band report, list its address
-  in `MEXE_BANNED_IPS`.
+  in `MEXE_BANNED_IPS` (an IPv6 entry covers its whole /64).
 - `MEXE_TEST_SEED` on the server forces a deterministic deal. It exists for the
   `verify:multiplayer` suite — never set it in a real deployment. With
   `MEXE_ENV`/`NODE_ENV=production` the server refuses to start rather than

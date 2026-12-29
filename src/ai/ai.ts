@@ -101,10 +101,12 @@ function findHandMelds(hand: readonly Card[]): Card[][] {
     byRank.set(c.rank!, arr);
   }
   const rankEntries = [...byRank.entries()].sort((a, b) => a[0] - b[0]);
-  for (const [, cards] of rankEntries) {
+  const uniqueSuitGroups = rankEntries.map(([, cards]) => {
     const onePerSuit = new Map<string, Card>();
     for (const card of cards) if (!onePerSuit.has(card.suit!)) onePerSuit.set(card.suit!, card);
-    const group = [...onePerSuit.values()];
+    return [...onePerSuit.values()];
+  });
+  for (const group of uniqueSuitGroups) {
     if (group.length >= 3) out.push(group);
   }
   // Runs: longest maximal run per suit segment (a same-rank duplicate is skipped, not
@@ -136,10 +138,7 @@ function findHandMelds(hand: readonly Card[]): Card[][] {
 
   // Joker-assisted group: exactly two naturals of a rank + one joker.
   if (jokers.length > 0) {
-    for (const [, cards] of rankEntries) {
-      const onePerSuit = new Map<string, Card>();
-      for (const card of cards) if (!onePerSuit.has(card.suit!)) onePerSuit.set(card.suit!, card);
-      const uniqueSuits = [...onePerSuit.values()];
+    for (const uniqueSuits of uniqueSuitGroups) {
       for (let first = 0; first < uniqueSuits.length - 1; first++) {
         for (let second = first + 1; second < uniqueSuits.length; second++) {
           const combo = [uniqueSuits[first]!, uniqueSuits[second]!, jokers[0]!];
@@ -229,8 +228,7 @@ export class SimpleAi implements AiPlayer {
       if (cards.length < 3 || !isValidMeld(cards)) continue;
       // hold the joker unless this meld empties the hand outright
       if (this.holdJokers && cards.some((c) => c.isJoker) && cards.length < remaining.size) continue;
-      const meldId = null;
-      let target: string | null = meldId;
+      let target: string | null = null;
       for (const c of cards) {
         if (target === null) {
           ed.playHandCard(c.id, null);
@@ -359,31 +357,27 @@ function addCandidate(
   candidates.push({ draft, explanation, features: evaluateDraft(state, draft), rearranged });
 }
 
-/** Steal an edge card (first/last) from a 4+ meld and form a brand-new meld with 2 or 3 hand cards. */
+/** Steal a free boundary card from a meld and form a brand-new meld with 2 or 3 hand cards. */
 function tryStealForm(
   state: GameState,
   steal: Card,
-  sourceLabel: string,
   handCards: Card[],
+  explanation: string,
   candidates: Candidate[],
   budget: SearchBudget,
+  prepare?: (ed: DraftEditor) => boolean,
 ): void {
   budget.charge();
   const combo = [steal, ...handCards];
   if (!isValidMeld(combo)) return;
   const ed = new DraftEditor(state);
+  if (prepare && !prepare(ed)) return;
   ed.moveTableCard(steal.id, null);
   const newMeldId =
     ed.getDraft().melds.find((m) => m.cards.length === 1 && m.cards[0]!.id === steal.id)?.id ?? null;
   for (const hc of handCards) ed.playHandCard(hc.id, newMeldId);
-  const check = ed.canConfirm();
-  if (check.ok) {
-    addCandidate(
-      candidates,
-      state,
-      ed.getDraft(),
-      `rearranged: took ${steal.id} from ${sourceLabel}, formed meld with ${handCards.map((c) => c.id).join('+')}`,
-    );
+  if (ed.canConfirm().ok) {
+    addCandidate(candidates, state, ed.getDraft(), explanation);
   }
 }
 
@@ -395,14 +389,30 @@ function searchEdgeSteal(state: GameState, hand: Card[], candidates: Candidate[]
     for (const steal of [meld.cards[0]!, meld.cards.at(-1)!]) {
       for (let i = 0; i < hand.length; i++) {
         for (let j = i + 1; j < hand.length; j++) {
-          tryStealForm(state, steal, meld.id, [hand[i]!, hand[j]!], candidates, budget);
+          const cards = [hand[i]!, hand[j]!];
+          tryStealForm(
+            state,
+            steal,
+            cards,
+            `rearranged: took ${steal.id} from ${meld.id}, formed meld with ${cards.map((c) => c.id).join('+')}`,
+            candidates,
+            budget,
+          );
           if (candidates.length >= cap || budget.spent) return;
         }
       }
       for (let i = 0; i < hand.length; i++) {
         for (let j = i + 1; j < hand.length; j++) {
           for (let k = j + 1; k < hand.length; k++) {
-            tryStealForm(state, steal, meld.id, [hand[i]!, hand[j]!, hand[k]!], candidates, budget);
+            const cards = [hand[i]!, hand[j]!, hand[k]!];
+            tryStealForm(
+              state,
+              steal,
+              cards,
+              `rearranged: took ${steal.id} from ${meld.id}, formed meld with ${cards.map((c) => c.id).join('+')}`,
+              candidates,
+              budget,
+            );
             if (candidates.length >= cap || budget.spent) return;
           }
         }
@@ -441,24 +451,16 @@ function searchRunSplit(state: GameState, hand: Card[], candidates: Candidate[],
         for (let i = 0; i < hand.length; i++) {
           for (let j = i + 1; j < hand.length; j++) {
             if (candidates.length >= cap || budget.spent) return;
-            budget.charge();
-            const combo = [steal, hand[i]!, hand[j]!];
-            if (!isValidMeld(combo)) continue;
-            const ed2 = new DraftEditor(state);
-            if (!ed2.splitMeld(meld.id, splitIdx)) continue;
-            ed2.moveTableCard(steal.id, null);
-            const newMeldId =
-              ed2.getDraft().melds.find((m) => m.cards.length === 1 && m.cards[0]!.id === steal.id)?.id ?? null;
-            ed2.playHandCard(hand[i]!.id, newMeldId);
-            ed2.playHandCard(hand[j]!.id, newMeldId);
-            if (ed2.canConfirm().ok) {
-              addCandidate(
-                candidates,
-                state,
-                ed2.getDraft(),
-                `split ${meld.id} at ${splitIdx}, took ${steal.id}, formed meld with ${hand[i]!.id}+${hand[j]!.id}`,
-              );
-            }
+            const pair = [hand[i]!, hand[j]!];
+            tryStealForm(
+              state,
+              steal,
+              pair,
+              `split ${meld.id} at ${splitIdx}, took ${steal.id}, formed meld with ${pair[0]!.id}+${pair[1]!.id}`,
+              candidates,
+              budget,
+              (ed2) => ed2.splitMeld(meld.id, splitIdx),
+            );
             if (candidates.length >= cap) return;
           }
         }
@@ -469,7 +471,7 @@ function searchRunSplit(state: GameState, hand: Card[], candidates: Candidate[],
 
 /** 1c. Move one edge card from a 4+ meld onto another meld (run extension or 4th set card),
  *  then try to play a hand card into whatever the move opened up. */
-function searchInterMeldMove(state: GameState, hand: Card[], candidates: Candidate[], budget: SearchBudget, cap: number): void {
+function searchInterMeldMove(state: GameState, _hand: Card[], candidates: Candidate[], budget: SearchBudget, cap: number): void {
   const melds = state.table;
   let tripleCount = 0;
   for (const source of melds) {

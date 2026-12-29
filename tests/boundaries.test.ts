@@ -266,7 +266,7 @@ describe('architecture boundaries', () => {
   });
 
   it('Rust game rules stay deterministic: no clock, OS randomness, environment or I/O', () => {
-    for (const file of ['rules', 'timing', 'rng', 'hash', 'replay', 'protocol', 'match_ledger']) {
+    for (const file of ['rules', 'timing', 'rng', 'hash', 'protocol', 'match_ledger']) {
       const code = fs.readFileSync(path.join(ROOT, `server/src/${file}.rs`), 'utf8');
       const banned = /\b(SystemTime|Instant|getrandom|rand|tokio)\b|std::(time|env|fs|net|io|process|thread)\b/;
       expect(banned.exec(code)?.[0] ?? 'clean', `server/src/${file}.rs`).toBe('clean');

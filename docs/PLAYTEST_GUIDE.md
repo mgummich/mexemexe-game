@@ -59,7 +59,7 @@ even if nothing broke.
 7. Rearrange the shared table (Mexe Mode) — split a meld, move cards between melds, then undo
    and reset back to the start of your turn.
 
-**Cosmetics and presentation (new this phase)**
+**Cosmetics and presentation**
 8. Open ⚙ settings → **COSMETICS**. Try every table theme, card back and avatar (9 avatars to
    cycle through). Does the preview match what shows up in-game? Does your choice survive a page
    reload?
@@ -78,9 +78,8 @@ even if nothing broke.
     the other player's game keep working while you are gone?
 15. Start the client with the server **not** running. Does the game explain that clearly, or does
     it just sit there?
-16. Play an online game to a win, then use REMATCH. Does the result screen's session score and
-    rematch-vote line match what happened? The winning-move text is absent online (known
-    limitation, not a bug — see below).
+16. Play an online game to a win, then use REMATCH. Does the result screen's session score,
+    per-seat round counters, winning-move line, and rematch-vote line match what happened?
 
 **Both languages**
 17. Repeat a short local game with `?lang=en`. Any untranslated or overflowing text? Cosmetics
@@ -129,10 +128,10 @@ Recordings stay on the machine that made them. Nothing here uploads anything.
 
 The deterministic showcase states are the same board every time, so they double as visual
 regression checkpoints: `?showcase=mexe&seed=77` (and the other showcase values used in
-`e2e/screenshot.spec.ts`) render an identical frame on every run. Capture them before and after a
-visual change and compare the two images — today the e2e suite captures these screenshots but
-does **not** diff them against a stored baseline, so the comparison is a human one for now. See
-"Known limitations".
+`e2e/screenshot.spec.ts`) render an identical frame on every run. Six key states are diffed
+against committed Linux baselines by `npm run verify:visual` (`e2e/visual.spec.ts`); for the
+broader ~130-capture screenshot sweep in `e2e/screenshot.spec.ts`, capture before and after a
+visual change and compare the two images directly.
 
 ## Rule summary
 
@@ -176,8 +175,9 @@ These are known and in scope for a later phase. Reporting them again is not usef
   and move explanations are separate settings under ADVERSÁRIOS / OPPONENTS.
 - Abuse controls are bounded, not solved: a per-connection message rate, a per-IP connection cap and a per-IP room-creation budget, with no protection against a large connection farm ([MULTIPLAYER.md](MULTIPLAYER.md) §9).
 - Pointer-drag is verified in tests through editor hooks rather than synthetic pointer drags.
-- Screenshots of the showcase states are captured by the e2e suite but never diffed against a
-  stored baseline, so they document the UI rather than guard it.
+- `e2e/visual.spec.ts` diffs six committed Linux pixel baselines (`npm run verify:visual`); the
+  wider `e2e/screenshot.spec.ts` capture sweep asserts zero console/page errors and FPS floors
+  rather than pixel-diffing every screen.
 - The session log is wiped on reload, so timings that span two sessions cannot be measured. The
   summary does carry `session.gamesStarted` / `session.tutorialCompleted` — counts saved by the
   browser — so a log can still say "this was their second match, and they did the tutorial first".

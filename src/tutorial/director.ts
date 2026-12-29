@@ -45,10 +45,6 @@ export class TutorialDirector {
     return TUTORIAL_STEPS.length;
   }
 
-  get isLastStep(): boolean {
-    return this.index === TUTORIAL_STEPS.length - 1;
-  }
-
   get finished(): boolean {
     return this.finishedFlag;
   }

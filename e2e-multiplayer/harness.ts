@@ -293,6 +293,47 @@ export async function newPhoneClient(
   return page;
 }
 
+export interface SeatRow {
+  seat: number;
+  name: string;
+  you: boolean;
+  host: boolean;
+  status: 'empty' | 'waiting' | 'ready' | 'offline';
+  wins: number;
+}
+
+export const lobbyRows = (p: Page): Promise<SeatRow[]> =>
+  p.evaluate(() => window.__MEXE__.online!.lobbySeats!() as SeatRow[]);
+
+export const occupiedLobbyRows = async (p: Page): Promise<SeatRow[]> =>
+  (await lobbyRows(p)).filter((r) => r.status !== 'empty');
+
+export async function createLobbyRoom(page: Page, name: string): Promise<string> {
+  await page.evaluate((n) => window.__MEXE__.online!.createRoom(n), name);
+  await page.waitForFunction(() => window.__MEXE__.online?.code() !== null, undefined, { timeout: 10_000 });
+  return (await page.evaluate(() => window.__MEXE__.online!.code()))!;
+}
+
+export async function joinLobbyRoom(page: Page, code: string, name: string, seat: number): Promise<void> {
+  await page.evaluate(([c, n]) => window.__MEXE__.online!.joinRoom(c as string, n as string), [code, name]);
+  await page.waitForFunction((s) => window.__MEXE__.online?.seat() === s, seat, { timeout: 10_000 });
+}
+
+export async function waitForLobbySeats(pages: Page[], seats: number[], timeout = 15_000): Promise<void> {
+  for (const p of pages) {
+    await p.waitForFunction(
+      (want) => {
+        const drawn = (window.__MEXE__.online?.lobbySeats?.() ?? [])
+          .filter((r) => r.status !== 'empty')
+          .map((r) => r.seat);
+        return JSON.stringify(drawn) === JSON.stringify(want);
+      },
+      seats,
+      { timeout },
+    );
+  }
+}
+
 export async function shot(pages: Record<string, Page>, name: string, screenshots: string[]): Promise<void> {
   fs.mkdirSync(OUT_DIR, { recursive: true });
   for (const [key, page] of Object.entries(pages)) {

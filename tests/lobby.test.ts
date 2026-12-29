@@ -86,6 +86,34 @@ describe('LobbyMachine — entry', () => {
     expect(lobby.status('open')).toEqual([]); // never twice
   });
 
+  it('a share link waits while a saved session is reclaimed, so a reload never takes a second seat', () => {
+    const lobby = new LobbyMachine();
+    lobby.start({ resume: null, offline: false, socketOpen: false, linkedCode: 'ABCDE' });
+    expect(lobby.status('open', undefined, true)).toEqual([]);
+    lobby.roomJoined(joined({ code: 'ABCDE' }));
+    expect(lobby.phase).toBe('lobby');
+    // The link is spent: losing this seat later is an error screen, not a silent second join.
+    expect(lobby.serverError({ code: 'invalid_token' })).toEqual([]);
+    expect(lobby.phase).toBe('error');
+  });
+
+  it('a share link is used once the server says the saved session is gone', () => {
+    const lobby = new LobbyMachine();
+    lobby.start({ resume: null, offline: false, socketOpen: false, linkedCode: 'ZZZZZ' });
+    lobby.status('open', undefined, true);
+    expect(lobby.serverError({ code: 'invalid_token' })).toEqual([{ type: 'join', code: 'ZZZZZ' }]);
+    expect(lobby.phase).toBe('idle');
+  });
+
+  it('a reclaimed search outranks the link it was reloaded on', () => {
+    const lobby = new LobbyMachine();
+    lobby.start({ resume: null, offline: false, socketOpen: false, linkedCode: 'ZZZZZ' });
+    lobby.status('open', undefined, true);
+    lobby.queueState({ v: PROTOCOL_VERSION, type: 'queue_state', status: 'queued', target: 'any' });
+    lobby.queueState({ v: PROTOCOL_VERSION, type: 'queue_state', status: 'expired', target: 'any' });
+    expect(lobby.status('open')).toEqual([]);
+  });
+
   it('a connection that never opened at all is an error screen, not a silent idle', () => {
     const lobby = fresh();
     lobby.status('error', 'unreachable');

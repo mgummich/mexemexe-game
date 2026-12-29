@@ -5,6 +5,8 @@ import path from 'node:path';
 import {
   OUT_DIR, consoleErrorsOf, freePort, newClient, newPhoneClient, shot, startTestServer, toScreen, type TestServer,
   attachClientContexts, tracedMs,
+  createLobbyRoom as createRoom, joinLobbyRoom as joinRoom, lobbyRows as rows, occupiedLobbyRows as occupiedRows,
+  waitForLobbySeats,
 } from './harness';
 
 declare global {
@@ -74,15 +76,6 @@ test.afterAll(async ({}, testInfo) => {
 
 // ---------- lobby vocabulary ----------
 
-interface SeatRow {
-  seat: number;
-  name: string;
-  you: boolean;
-  host: boolean;
-  status: 'empty' | 'waiting' | 'ready' | 'offline';
-  wins: number;
-}
-
 const client = (browser: Browser): Promise<Page> => newClient(browser, server.url);
 
 async function clients(browser: Browser, n: number): Promise<Page[]> {
@@ -91,39 +84,7 @@ async function clients(browser: Browser, n: number): Promise<Page[]> {
   return pages;
 }
 
-/** The rows the lobby drew, in row order. */
-const rows = (p: Page): Promise<SeatRow[]> =>
-  p.evaluate(() => window.__MEXE__.online!.lobbySeats!() as SeatRow[]);
-
-const occupiedRows = async (p: Page): Promise<SeatRow[]> =>
-  (await rows(p)).filter((r) => r.status !== 'empty');
-
-async function createRoom(page: Page, name: string): Promise<string> {
-  await page.evaluate((n) => window.__MEXE__.online!.createRoom(n), name);
-  await page.waitForFunction(() => window.__MEXE__.online?.code() !== null, undefined, { timeout: 10_000 });
-  return (await page.evaluate(() => window.__MEXE__.online!.code()))!;
-}
-
-async function joinRoom(page: Page, code: string, name: string, seat: number): Promise<void> {
-  await page.evaluate(([c, n]) => window.__MEXE__.online!.joinRoom(c as string, n as string), [code, name]);
-  await page.waitForFunction((s) => window.__MEXE__.online?.seat() === s, seat, { timeout: 10_000 });
-}
-
-/** Wait until every client has PAINTED the given occupied seat indices. */
-async function waitForSeats(pages: Page[], seats: number[]): Promise<void> {
-  for (const p of pages) {
-    await p.waitForFunction(
-      (want) => {
-        const drawn = (window.__MEXE__.online?.lobbySeats?.() ?? [])
-          .filter((r) => r.status !== 'empty')
-          .map((r) => r.seat);
-        return JSON.stringify(drawn) === JSON.stringify(want);
-      },
-      seats,
-      { timeout: 10_000 },
-    );
-  }
-}
+const waitForSeats = (pages: Page[], seats: number[]): Promise<void> => waitForLobbySeats(pages, seats, 10_000);
 
 /** Every client must agree on membership, seat ownership, names, host and room code. */
 async function assertParity(pages: Page[], code: string): Promise<void> {

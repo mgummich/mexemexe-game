@@ -1,9 +1,11 @@
 import Phaser from 'phaser';
+import { PERSONALITIES, type Personality } from '../ai/ai';
 import { setMusicContext } from '../audio/music';
 import { playSfx } from '../audio/sfx';
 import { settings } from '../core/settings';
 import { bus } from '../core/events';
 import { t } from '../localization/i18n';
+import { AI_LINEUP } from '../ui/ai-style';
 import { coverBackground, cx, cy, panelW, vy, woodPanel } from '../ui/menu-layout';
 import { openSettingsPanel } from '../ui/settings-panel';
 import { view } from '../ui/viewport';
@@ -23,16 +25,6 @@ function nextSpeedMode(current: SpeedMode): SpeedMode {
   return SPEED_CYCLE[(SPEED_CYCLE.indexOf(current) + 1) % SPEED_CYCLE.length]!;
 }
 
-type Personality = 'cida' | 'juninho' | 'bia' | 'ze';
-
-const AI_LINEUP: { name: string; personality: Personality }[] = [
-  { name: 'Dona Cida', personality: 'cida' },
-  { name: 'Juninho', personality: 'juninho' },
-  { name: 'Bia', personality: 'bia' },
-  { name: 'Seu Zé', personality: 'ze' },
-];
-const CYCLE: Personality[] = ['cida', 'juninho', 'bia', 'ze'];
-
 /** The seating-preview table top. Content, not chrome: it is a picture of the table everyone is
  * about to sit at, and it follows the board's felt rather than any panel surface. */
 const PREVIEW_TABLE = 0x4a3a26;
@@ -43,9 +35,9 @@ const PREVIEW_TABLE = 0x4a3a26;
  * exists; the loop falls back to `current` rather than spinning if that ever stops being true.
  */
 function stepPersonality(current: Personality, taken: readonly Personality[], dir: 1 | -1): Personality {
-  const start = CYCLE.indexOf(current);
-  for (let step = 1; step < CYCLE.length; step++) {
-    const next = CYCLE[((start + dir * step) % CYCLE.length + CYCLE.length) % CYCLE.length]!;
+  const start = PERSONALITIES.indexOf(current);
+  for (let step = 1; step < PERSONALITIES.length; step++) {
+    const next = PERSONALITIES[((start + dir * step) % PERSONALITIES.length + PERSONALITIES.length) % PERSONALITIES.length]!;
     if (!taken.includes(next)) return next;
   }
   return current;

@@ -1,12 +1,12 @@
 /**
- * Multiplayer session soak (Phase 66): the same room lifecycle, over and over, against the real
- * server process.
+ * Multiplayer session soak: the same room lifecycle, over and over, against the real `mexe-server`
+ * process.
  *
- * `lobby-soak.test.ts` walks the RoomManager directly and proves the room invariants hold in any
- * ordering. This one is the layer above it — sockets, seats, connection bookkeeping and the
- * process itself — because the drift a long session produces (a socket map that never empties, a
- * room that outlives its players, a counter that double-counts a rematch) lives in
- * `server/index.ts`, which the manager-level soak never touches.
+ * `lobby_soak` in `server/tests/server_unit.rs` walks `RoomManager` directly and proves the room
+ * invariants hold in any ordering. This one is the layer above it — sockets, seats, connection
+ * bookkeeping and the process itself — because the drift a long session produces (a socket map
+ * that never empties, a room that outlives its players, a counter that double-counts a rematch)
+ * lives at the live server boundary, which the manager-level soak never touches.
  *
  * Each cycle is a full life: create, join, play a match to its end, rematch in the same room,
  * lose and reclaim a seat mid-match, then leave. Between cycles the server must be back where it
@@ -205,8 +205,8 @@ describe('multiplayer session soak: repeated room lifecycles leave nothing behin
     expect(counters.mexemexe_connections_current).toBe(0);
     expect(counters.mexemexe_message_handler_errors_total).toBe(0);
 
-    // ponytail: heap tripwire, not a leak detector — no GC is forced, so this only catches growth
-    // large enough to survive the noise. The per-cycle baseline checks above are the real signal.
+    // Heap tripwire against the server's TrackingAllocator (`mexemexe_heap_used_bytes`): catches
+    // monotonic retention across full room lifecycles alongside the zero-room/connection checks.
     const growthMb = (heapBytes - heapAfterFirstCycle) / (1024 * 1024);
     expect(growthMb, `heap grew ${growthMb.toFixed(1)} MB over ${CYCLES - 1} further cycles`).toBeLessThan(10);
   }, 180_000);

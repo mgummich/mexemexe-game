@@ -83,8 +83,6 @@ export function openPauseMenu(scene: Phaser.Scene, opts: PauseMenuOpts, onClosed
     }).setDepth(LAYER.panelContent));
     y += pitch;
     objs.push(
-      // settings.title, not menu.settings: every other button in this stack is uppercase, and
-      // menu.settings is the sentence-case string the gear tooltip needs.
       new PixelButton(scene, cx, y, t('settings.title'), () => openNested(openSettingsPanel), {
         textureBase: 'btn-comprar', w: 130, h: btnH, size: 8, color: ACTION.tertiary,
       }).setDepth(LAYER.panelContent),

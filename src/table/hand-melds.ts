@@ -16,7 +16,7 @@ import type { SnapTarget } from './snap';
  * No Phaser, no DOM, no clock, no randomness. `analyzeMeld` remains the sole legality authority.
  */
 
-function compareSuitRank(a: Card, b: Card): number {
+export function compareSuitRank(a: Card, b: Card): number {
   if (a.isJoker || b.isJoker) {
     if (a.isJoker && b.isJoker) return a.id.localeCompare(b.id);
     return a.isJoker ? 1 : -1;

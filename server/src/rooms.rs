@@ -1,13 +1,13 @@
-//! Authoritative room manager matching `server/rooms.ts`.
+//! Authoritative room manager.
 
 use std::collections::HashMap;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::config::{DEFAULT_DISCONNECT_GRACE_MS, DEFAULT_IDLE_TIMEOUT_MS, DEFAULT_MAX_ROOMS};
 use crate::match_ledger::{
-    append_activity, append_match_history, build_scrubbed_crash_replay, count_moved_table_cards,
-    create_match_ledger, ledger_stats_by_seat, record_confirmed_ledger_turn,
-    record_drawn_ledger_turn, MatchLedger,
+    append_activity, append_match_history, count_moved_table_cards, create_match_ledger,
+    ledger_stats_by_seat, record_confirmed_ledger_turn, record_drawn_ledger_turn, MatchLedger,
 };
 use crate::matchmaking::random_uuid_v4;
 use crate::protocol::{
@@ -17,7 +17,6 @@ use crate::protocol::{
     DEFAULT_ROOM_SETTINGS, DEFAULT_ROOM_VISIBILITY, MAX_ROOM_LISTINGS, MAX_SEATS, PRESET_CASUAL,
     REACTION_COOLDOWN_MS, ROOM_CODE_LENGTH,
 };
-use crate::replay::Replay;
 use crate::rules::{
     apply_confirmed_turn, can_confirm_turn, cards_conserved, create_deck, create_new_game,
     deal_new_game, draft_from_card_ids, draw_and_end_turn, shuffle_deck_with, timer_expire_turn,
@@ -36,11 +35,15 @@ const MIN_PLAYERS: usize = 2;
 const HOST_SEAT: usize = 0;
 const MATCHMADE_SETTINGS: RoomSettings = PRESET_CASUAL;
 
+/// Milliseconds since the epoch as of the first call, advanced by the monotonic clock: a wall-clock
+/// step (NTP, a resumed VM) must not expire turns.
 pub fn system_now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as i64
+    static ORIGIN: OnceLock<(Instant, Duration)> = OnceLock::new();
+    let (started, epoch) = ORIGIN.get_or_init(|| {
+        let epoch = SystemTime::now().duration_since(UNIX_EPOCH);
+        (Instant::now(), epoch.unwrap_or_default())
+    });
+    (*epoch + started.elapsed()).as_millis() as i64
 }
 
 pub fn default_gen_code() -> String {
@@ -136,7 +139,6 @@ pub struct CreatedRoom {
 pub struct JoinedRoom {
     pub seat: usize,
     pub token: String,
-    pub players: Vec<RoomPlayerSummary>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -144,7 +146,6 @@ pub struct ReconnectedSeat {
     pub code: String,
     pub seat: usize,
     pub view: Option<GameView>,
-    pub players: Vec<RoomPlayerSummary>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -171,7 +172,6 @@ enum PowerKind {
 pub struct RoomManager {
     rooms: HashMap<String, RoomInternal>,
     order: Vec<String>,
-    crashed_replays: HashMap<String, Replay>,
     now: Box<dyn Fn() -> i64 + Send>,
     gen_code: Box<dyn FnMut() -> String + Send>,
     gen_token: Box<dyn FnMut() -> String + Send>,
@@ -192,7 +192,6 @@ impl RoomManager {
         Self {
             rooms: HashMap::new(),
             order: Vec::new(),
-            crashed_replays: HashMap::new(),
             now: deps.now.unwrap_or_else(|| Box::new(system_now_ms)),
             gen_code: deps.gen_code.unwrap_or_else(|| Box::new(default_gen_code)),
             gen_token: deps.gen_token.unwrap_or_else(|| Box::new(random_uuid_v4)),
@@ -412,11 +411,9 @@ impl RoomManager {
             Some((free_seat, &seat_name)),
             None,
         );
-        let players = Self::summarize(room);
         Ok(JoinedRoom {
             seat: free_seat,
             token,
-            players,
         })
     }
 
@@ -470,7 +467,7 @@ impl RoomManager {
         code: &str,
         seat: usize,
         ready: bool,
-    ) -> Result<Vec<RoomPlayerSummary>, ServerErrorCode> {
+    ) -> Result<(), ServerErrorCode> {
         let now = (self.now)();
         let room = self
             .rooms
@@ -489,7 +486,7 @@ impl RoomManager {
             Self::note(room, ActivityKind::Ready, Some((seat, &s_name)), None);
         }
         room.last_activity_at = now;
-        Ok(Self::summarize(room))
+        Ok(())
     }
 
     pub fn set_room_settings(
@@ -497,7 +494,7 @@ impl RoomManager {
         code: &str,
         seat: usize,
         proposed: RoomSettings,
-    ) -> Result<(RoomSettings, bool), ServerErrorCode> {
+    ) -> Result<(), ServerErrorCode> {
         let now = (self.now)();
         let room = self
             .rooms
@@ -531,7 +528,7 @@ impl RoomManager {
             );
         }
         room.last_activity_at = now;
-        Ok((room.settings, changed))
+        Ok(())
     }
 
     pub fn set_visibility(
@@ -539,7 +536,7 @@ impl RoomManager {
         code: &str,
         seat: usize,
         visibility: RoomVisibility,
-    ) -> Result<(RoomVisibility, bool), ServerErrorCode> {
+    ) -> Result<(), ServerErrorCode> {
         let now = (self.now)();
         let room = self
             .rooms
@@ -551,19 +548,12 @@ impl RoomManager {
         if room.matchmade || seat != room.host_seat {
             return Err(ServerErrorCode::NotHost);
         }
-        let changed = room.visibility != visibility;
         room.visibility = visibility;
         room.last_activity_at = now;
-        Ok((room.visibility, changed))
+        Ok(())
     }
 
-    pub fn get_visibility(&self, code: &str) -> RoomVisibility {
-        self.rooms
-            .get(code)
-            .map_or(DEFAULT_ROOM_VISIBILITY, |r| r.visibility)
-    }
-
-    pub fn list_rooms(&self, limit: usize) -> Vec<RoomListing> {
+    fn list_rooms(&self, limit: usize) -> Vec<RoomListing> {
         let mut out = Vec::new();
         for code in &self.order {
             if out.len() >= limit {
@@ -646,20 +636,17 @@ impl RoomManager {
         room.match_seats.iter().position(|&s| s == seat)
     }
 
-    pub fn claim_mexe_bonus(&mut self, code: &str, seat: usize) -> (bool, Option<i64>) {
+    pub fn claim_mexe_bonus(&mut self, code: &str, seat: usize) -> bool {
         let now = (self.now)();
         let Some(room) = self.rooms.get_mut(code) else {
-            return (false, None);
+            return false;
         };
         let Some(state) = room.state.as_ref() else {
-            return (false, None);
+            return false;
         };
         let active_idx = state.active_player_index;
-        if Self::player_index(room, seat) != Some(active_idx) {
-            return (false, None);
-        }
-        if expired(room.clock, now) {
-            return (false, Some(0));
+        if Self::player_index(room, seat) != Some(active_idx) || expired(room.clock, now) {
+            return false;
         }
         let (clock, granted) = grant_bonus(room.clock, room.settings.mexe_bonus_ms);
         room.clock = clock;
@@ -671,42 +658,33 @@ impl RoomManager {
                 room.settings.mexe_bonus_ms,
             );
         }
-        let left = ms_left(room.clock, now);
-        (granted, left)
+        granted
     }
 
-    fn spend_time_power(
-        &mut self,
-        code: &str,
-        seat: usize,
-        kind: PowerKind,
-    ) -> (bool, Option<i64>) {
+    fn spend_time_power(&mut self, code: &str, seat: usize, kind: PowerKind) -> bool {
         let now = (self.now)();
         let Some(room) = self.rooms.get_mut(code) else {
-            return (false, None);
+            return false;
         };
         let Some(state) = room.state.as_ref() else {
-            return (false, None);
+            return false;
         };
         let Some(index) = Self::player_index(room, seat) else {
-            return (false, None);
+            return false;
         };
-        if state.active_player_index != index {
-            return (false, None);
+        if state.active_player_index != index || expired(room.clock, now) {
+            return false;
         }
         let Some(&assist_state) = room.panic.get(index) else {
-            return (false, ms_left(room.clock, now));
+            return false;
         };
-        if expired(room.clock, now) {
-            return (false, ms_left(room.clock, now));
-        }
         let assists = assists_of(&room.settings);
         let (next_clock, next_state, granted) = match kind {
             PowerKind::Panic => use_panic(room.clock, assist_state, assists),
             PowerKind::Freeze => use_freeze(room.clock, assist_state, assists),
         };
         if !granted {
-            return (false, ms_left(room.clock, now));
+            return false;
         }
         room.clock = next_clock;
         room.panic[index] = next_state;
@@ -715,22 +693,18 @@ impl RoomManager {
             PowerKind::Freeze => assists.freeze_ms,
         };
         credit_seat(&room.settings, &mut room.seat_clocks, index, bonus);
-        (true, ms_left(room.clock, now))
+        true
     }
 
-    pub fn use_panic_button(&mut self, code: &str, seat: usize) -> (bool, Option<i64>) {
+    pub fn use_panic_button(&mut self, code: &str, seat: usize) -> bool {
         self.spend_time_power(code, seat, PowerKind::Panic)
     }
 
-    pub fn use_freeze_button(&mut self, code: &str, seat: usize) -> (bool, Option<i64>) {
+    pub fn use_freeze_button(&mut self, code: &str, seat: usize) -> bool {
         self.spend_time_power(code, seat, PowerKind::Freeze)
     }
 
-    pub fn start_game(
-        &mut self,
-        code: &str,
-        seat: usize,
-    ) -> Result<Vec<RoomPlayerSummary>, ServerErrorCode> {
+    pub fn start_game(&mut self, code: &str, seat: usize) -> Result<(), ServerErrorCode> {
         let seed = self.gen_seed.as_mut().map(|gen| gen());
         let match_id = (self.gen_token)();
         let now = (self.now)();
@@ -772,7 +746,7 @@ impl RoomManager {
             }
         }
         .map_err(|_| ServerErrorCode::InternalError)?;
-        room.ledger = Some(create_match_ledger(dealt.clone()));
+        room.ledger = Some(create_match_ledger(occupied.len()));
         room.state = Some(dealt);
         room.rev = 1;
         room.last_activity_at = now;
@@ -803,8 +777,7 @@ impl RoomManager {
             None,
         );
         Self::start_turn_clock(room, now);
-        let players = Self::summarize(room);
-        Ok(players)
+        Ok(())
     }
 
     fn claim_turn_check(
@@ -937,7 +910,7 @@ impl RoomManager {
         let res = self.commit_turn(code, seat, next);
         if let Some(room) = self.rooms.get_mut(code) {
             if res.is_ok() {
-                record_confirmed_ledger_turn(room.ledger.as_mut(), me, melds, cards_played);
+                record_confirmed_ledger_turn(room.ledger.as_mut(), me, cards_played);
             }
         }
         res
@@ -980,7 +953,7 @@ impl RoomManager {
             let Some(room) = self.rooms.get_mut(&code) else {
                 continue;
             };
-            let Some(state) = room.state.clone() else {
+            let Some(state) = room.state.as_ref() else {
                 continue;
             };
             if state.phase != GamePhase::Playing {
@@ -989,7 +962,7 @@ impl RoomManager {
             let Some(&active_room_seat) = room.match_seats.get(state.active_player_index) else {
                 continue;
             };
-            let Some(Some(active_snapshot)) = room.seats.get(active_room_seat).cloned() else {
+            let Some(Some(active)) = room.seats.get(active_room_seat) else {
                 continue;
             };
             if !room
@@ -1001,11 +974,14 @@ impl RoomManager {
             }
 
             let absent_too_long =
-                active_snapshot.left || past_grace(&room.settings, &active_snapshot, t);
+                active.left || past_grace(&room.settings, active, t);
             let timed_out = expired(room.clock, t);
             if !absent_too_long && !timed_out {
                 continue;
             }
+            // Cloned only past this point: the tick visits every room, and few have a turn to end.
+            let state = state.clone();
+            let active_snapshot = active.clone();
 
             if timed_out && !absent_too_long && active_snapshot.connected {
                 let assists = assists_of(&room.settings);
@@ -1061,10 +1037,6 @@ impl RoomManager {
 
             let next = timer_expire_turn(&state);
             if let Err(err) = assert_conservation(&next) {
-                if let Some(ledger) = &room.ledger {
-                    self.crashed_replays
-                        .insert(code.clone(), build_scrubbed_crash_replay(ledger));
-                }
                 to_delete.push(code.clone());
                 advanced.push(StalledTurnResult {
                     code,
@@ -1158,15 +1130,9 @@ impl RoomManager {
         ledger_stats_by_seat(room.ledger.as_ref(), &room.match_seats)
     }
 
-    pub fn take_crash_replay(&mut self, code: &str) -> Option<Replay> {
-        self.crashed_replays.remove(code)
-    }
-
-    pub fn crash_room(&mut self, code: &str) -> Option<Replay> {
-        let room = self.remove_room_entry(code)?;
-        room.ledger
-            .as_ref()
-            .map(build_scrubbed_crash_replay)
+    /// Drops a room whose state can no longer be trusted.
+    pub fn crash_room(&mut self, code: &str) {
+        self.remove_room_entry(code);
     }
 
     pub fn recycle_for_rematch(&mut self, code: &str) -> bool {
@@ -1197,12 +1163,7 @@ impl RoomManager {
         true
     }
 
-    pub fn claim_reaction(
-        &mut self,
-        code: &str,
-        seat: usize,
-        reaction: Option<ReactionId>,
-    ) -> bool {
+    pub fn claim_reaction(&mut self, code: &str, seat: usize, reaction: ReactionId) -> bool {
         let t = (self.now)();
         let Some(room) = self.rooms.get_mut(code) else {
             return false;
@@ -1215,14 +1176,13 @@ impl RoomManager {
         }
         s.last_reaction_at = t;
         let s_name = s.name.clone();
-        if let Some(rxn) = reaction {
-            Self::note(
-                room,
-                ActivityKind::Reaction,
-                Some((seat, &s_name)),
-                Some(rxn),
-            );
-        }
+        room.last_activity_at = t;
+        Self::note(
+            room,
+            ActivityKind::Reaction,
+            Some((seat, &s_name)),
+            Some(reaction),
+        );
         true
     }
 
@@ -1269,12 +1229,10 @@ impl RoomManager {
         };
         let room = self.rooms.get(&code).expect("found room");
         let view = room.state.as_ref().map(|_| self.view_for(room, seat_num));
-        let players = Self::summarize(room);
         Ok(ReconnectedSeat {
             code,
             seat: seat_num,
             view,
-            players,
         })
     }
 
@@ -1317,10 +1275,6 @@ impl RoomManager {
         )
     }
 
-    pub fn get_players(&self, code: &str) -> Option<Vec<RoomPlayerSummary>> {
-        self.rooms.get(code).map(Self::summarize)
-    }
-
     pub fn get_room_info(&self, code: &str) -> Option<RoomInfo> {
         let room = self.rooms.get(code)?;
         Some(RoomInfo {
@@ -1330,10 +1284,6 @@ impl RoomManager {
             party: self.get_party(code),
             visibility: room.visibility,
         })
-    }
-
-    pub fn delete_room(&mut self, code: &str) {
-        self.remove_room_entry(code);
     }
 
     pub fn get_room(&self, code: &str) -> Option<(u64, Option<GameState>)> {
@@ -1346,7 +1296,7 @@ impl RoomManager {
             return;
         };
         if room.ledger.is_none() {
-            room.ledger = Some(create_match_ledger(state.clone()));
+            room.ledger = Some(create_match_ledger(state.players.len()));
         }
         room.state = Some(state);
     }
@@ -1367,7 +1317,9 @@ impl RoomManager {
                 .seats
                 .iter()
                 .any(|s| s.as_ref().is_some_and(|x| x.connected));
-            let idle_backstop = !any_connected && t - room.last_activity_at > self.idle_timeout_ms;
+            // A match is ended by its turn timer; a lobby has none, so one open tab would hold it.
+            let idle_backstop = (!any_connected || room.state.is_none())
+                && t - room.last_activity_at > self.idle_timeout_ms;
             if all_gone || idle_backstop {
                 self.remove_room_entry(&code);
                 removed.push(code);

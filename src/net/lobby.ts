@@ -122,11 +122,15 @@ export class LobbyMachine {
     return [{ type: 'connect' }];
   }
 
-  /** Connection status changed. `reason` distinguishes "never opened at all" from a mid-session drop. */
-  status(status: string, reason?: string): LobbyEffect[] {
+  /**
+   * Connection status changed. `reason` distinguishes "never opened at all" from a mid-session drop;
+   * `resuming` means the client is asking for the seat or search it already holds.
+   */
+  status(status: string, reason?: string, resuming = false): LobbyEffect[] {
     const effects: LobbyEffect[] = [];
-    // The shared link's code is only useful once there is a socket to send it on.
-    if (status === 'open' && this.autoJoinCode !== null && this.phase === 'idle' && this.code === null) {
+    // The shared link's code is only useful once there is a socket to send it on. It waits for the
+    // answer to a resume: joining first would seat a reloaded tab a second time in its own room.
+    if (status === 'open' && !resuming && this.autoJoinCode !== null && this.phase === 'idle' && this.code === null) {
       effects.push({ type: 'join', code: this.autoJoinCode });
       this.autoJoinCode = null;
     }
@@ -164,6 +168,7 @@ export class LobbyMachine {
     this.settingsChangedNotice = false;
     if (this.phase !== 'matched') this.phase = 'lobby';
     this.pendingJoinCode = null;
+    this.autoJoinCode = null;
     return [{ type: 'rememberRoom', code: msg.code, host: msg.players.find((p) => p.seat === msg.hostSeat)?.name ?? '' }];
   }
 
@@ -209,6 +214,7 @@ export class LobbyMachine {
       const entering = this.phase !== 'queue';
       this.phase = 'queue';
       this.queueNotice = null;
+      this.autoJoinCode = null;
       return entering ? [{ type: 'queueEntered' }] : [];
     }
     if (msg.status === 'matched') {
@@ -240,6 +246,12 @@ export class LobbyMachine {
     this.inFlight.clear();
     const failedCode = this.pendingJoinCode;
     this.pendingJoinCode = null;
+    // The saved session is gone, so the link that was waiting on it is the way in.
+    if (msg.code === 'invalid_token' && this.phase === 'idle' && this.autoJoinCode !== null) {
+      const code = this.autoJoinCode;
+      this.autoJoinCode = null;
+      return [{ type: 'join', code }];
+    }
     const effects: LobbyEffect[] = [];
     if (failedCode && (msg.code === 'room_not_found' || msg.code === 'room_closed')) {
       // The server's refusal is the only reliable evidence a room is dead; re-offering it would

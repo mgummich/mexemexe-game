@@ -31,6 +31,11 @@ export const MAX_NAME_LENGTH = 12;
  * sanitizer and the client's input agree on what an acceptable name looks like. */
 export const MIN_NAME_LENGTH = 2;
 
+/** Everything a display name may not contain: anything but letters, digits and spaces, plus the
+ * Hangul fillers, which Unicode calls letters but which draw nothing. Mirrors
+ * `server/src/display_name.rs`; `tests/rules-rust-parity.test.ts` holds the two equal. */
+export const NOT_NAME_CHARS = /[^\p{L}\p{N} ]|[\u115F\u1160\u3164\uFFA0]/gu;
+
 // ---------------------------------------------------------------------------
 // Error codes (docs/MULTIPLAYER.md §5)
 // ---------------------------------------------------------------------------

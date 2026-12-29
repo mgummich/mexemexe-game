@@ -1,4 +1,4 @@
-//! Level-gated privacy-redacting JSON structured logger matching `server/log.ts`.
+//! Level-gated privacy-redacting JSON structured logger.
 
 use std::io::{self, Write};
 use std::sync::Arc;
@@ -160,15 +160,13 @@ impl Logger {
 }
 
 fn is_valid_error_identifier(name: &str) -> bool {
-    let mut chars = name.chars();
-    let Some(first) = chars.next() else {
-        return false;
-    };
-    if !first.is_ascii_alphabetic() {
-        return false;
-    }
-    let rest_count = chars.clone().count();
-    rest_count <= 39 && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+    let bytes = name.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= 40
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1..]
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || *b == b'_')
 }
 
 pub fn error_fields(error_name: &str, error_message: Option<&str>, mode: Mode) -> Value {

@@ -32,4 +32,3 @@ export function resolveWsUrl(loc: LocationLike = location): string {
 declare global {
   const __APP_VERSION__: string;
 }
-export {};

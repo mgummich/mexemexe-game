@@ -4,7 +4,7 @@ import { AI_SPEED_SCALE, PERSONALITY_STYLE, type EmoteKey } from '../ui/ai-style
 import { helperFlags } from '../ui/helpers';
 import { playSfx } from '../audio/sfx';
 import { setMusicContext } from '../audio/music';
-import { CARD_H, CARD_W } from '../assets/manifest';
+import { CARD_H, CARD_W, cardTextureKey } from '../assets/manifest';
 import { rankLabel, SUIT_CHAR } from '../assets/fallbacks';
 import { settings } from '../core/settings';
 import { bus } from '../core/events';
@@ -22,17 +22,13 @@ import { AVATARS, CARD_BACKS, cosmeticTextureKey, DEFAULT_AVATAR, DEFAULT_CARD_B
 import { plural, t } from '../localization/i18n';
 import { DraftEditor } from '../mexe-mode/draft';
 import type { ConnStatus, NetClient } from '../net/client';
-import {
-  assistStateFor, BLITZ_PRESETS, enterLastBreath, heatLevel, NEW_TEMPO, NO_ASSISTS, NO_RHYTHM,
-  noteTempoTurn, noteTurnTaken, noteTurnUsed, spendClock, startTurn, TEMPO_DEFAULTS, TEMPO_HEAT,
-  TEMPO_START_CLOCK_MS, TEMPO_WARN_MS, tempoCost, usePanic, useTempo,
-  type AssistState, type Assists, type Rhythm, type TempoAbility, type TempoState, type TurnClock,
-} from '../game-state/timing';
+import { MatchClock } from '../game-state/match-clock';
+import { heatLevel, TEMPO_DEFAULTS, TEMPO_HEAT, tempoCost, type TempoAbility } from '../game-state/timing';
 import { isTimeAttack, type ErrorMsg, type GameOverMsg, type GameView, type SubmitTurnMeld } from '../net/protocol';
 import { OnlineSession } from '../net/online-session';
 import { createRng } from '../rules/rng';
 import { analyzeMeld, createNewGame, sortMeldCards } from '../rules/rules';
-import type { Card, GameState, JokerAssignment, Meld, MeldReason, ReasonCode, RulesConfig } from '../rules/types';
+import type { Card, GameState, JokerAssignment, Meld, MeldReason, ReasonCode } from '../rules/types';
 import {
   clampScroll,
   editorZones,
@@ -49,6 +45,7 @@ import { invalidMeldDetail, type InvalidDetail } from '../table/invalid-detail';
 import {
   bestHandMeldContaining,
   classifyHandGesture,
+  compareSuitRank,
   handOverflowCounts,
   sortHandByMelds,
   unambiguousTableTarget,
@@ -63,8 +60,8 @@ import { gameRegions, wideReason, type GameRegions } from '../ui/regions';
 import { openRulesPanel } from '../ui/rules-panel';
 import { view } from '../ui/viewport';
 import { coverBackground } from '../ui/menu-layout';
-import { ACTION, CHROME_GOLD, CHROME_GOLD_TEXT, fitTextScale, FOCUS, STATE_FILL, SURFACE, TEXT } from '../ui/tokens';
-import { onlineTurnBudgetMs, turnClockReadout } from '../ui/turn-clock';
+import { ACTION, CHROME_GOLD, CHROME_GOLD_TEXT, fitTextScale, FOCUS, STATE_FILL, SURFACE, TEXT, toInt } from '../ui/tokens';
+import { onlineTurnBudgetMs, turnClockReadout, type TurnClockReadout } from '../ui/turn-clock';
 import { fontStyle, gotoScene, label, PixelButton } from '../ui/widgets';
 import { debugApi, urlSeed } from '../verification/debug-api';
 import { matchDebugSurface } from '../verification/online-debug';
@@ -122,7 +119,6 @@ const CONFIRM_GUARD_MS = 250;
  * under this. If neither state_sync nor proposal_rejected arrives in time (dropped/ignored
  * proposal, no socket close), the lock releases itself and a resync is requested. */
 const ONLINE_PENDING_TIMEOUT_MS = 10000;
-/** Last seconds of an online turn, where the clock escalates from warning to critical. */
 /** How long an opponent stays quiet after reacting — see `lastEmoteBySeat`. */
 const EMOTE_COOLDOWN_MS = 2500;
 
@@ -379,31 +375,12 @@ export class GameScene extends Phaser.Scene {
   /** Clears (or follows up) the current notice; replaced with it, so it never touches a newer one. */
   private noticeTimer: Phaser.Time.TimerEvent | null = null;
   private onlineTimerText: Phaser.GameObjects.Text | null = null;
-  /** Local wall-clock instant the server's remaining time maps to, re-anchored on every
-   * state_sync. Online it is display only — the client counting to zero does nothing; the server
-   * decides. In a local Blitz match there is no server, so this scene owns the deadline and is
-   * the one that spends it (see updateTurnTimer). */
-  private turnDeadlineAt: number | null = null;
-  private turnWarnMs = 0;
+  /** The clock this match runs on. Online it is display only — re-anchored on every state_sync, and
+   * counting to zero does nothing, because the server decides. In a local Blitz or Tempo match
+   * there is no server, so it decides (see updateTurnTimer). */
+  private clock = new MatchClock();
   /** Ends the hold a backgrounded app put on a local clock, or null when there is none. */
   private resumeFromHidden: (() => void) | null = null;
-  /** Per-turn budget of a local Blitz match, or 0 for the untimed classic game. */
-  private blitzMs = 0;
-  /** This turn's full budget, whoever owns the clock. 0 in an untimed match. */
-  private turnBudgetMs = 0;
-  /** Perfect Rhythm for the local seat. Native to a timed match, never a setting, and it changes
-   * nothing about what a move is worth — see src/game-state/timing.ts. */
-  private rhythm: Rhythm = NO_RHYTHM;
-  /** Blitz assistance this match was started with, and what is left of it. Both parts are off
-   * (zeroed) unless the player asked for them. */
-  private assists: Assists = NO_ASSISTS;
-  private assistState: AssistState = assistStateFor(NO_ASSISTS);
-  /** Whether this turn already took its Last Breath. Per turn: cleared by onTurnStart. */
-  private lastBreathTaken = false;
-  /** Local Tempo match: the human seat's survival clock, or 0 when this is not a Tempo match. */
-  private tempoClockMs = 0;
-  /** Local Tempo match: Tempo, Heat and Surge for the human seat. */
-  private tempo: TempoState = NEW_TEMPO;
   /** The Tempo row: its readout and its three ability buttons, destroyed and rebuilt together. */
   private tempoRow: Phaser.GameObjects.GameObject[] = [];
   /** Repaints the reconnect notice once a second while the socket is down. One ticker for the
@@ -523,16 +500,8 @@ export class GameScene extends Phaser.Scene {
     this.resetZoomPan();
     // Timing state is per match, and a reused scene instance would otherwise carry the previous
     // match's clock and streak into a rematch (ARCH-018).
-    this.blitzMs = 0;
-    this.turnBudgetMs = 0;
-    this.turnWarnMs = 0;
-    this.turnDeadlineAt = null;
+    this.clock = new MatchClock();
     this.resumeFromHidden = null;
-    this.rhythm = NO_RHYTHM;
-    this.assists = NO_ASSISTS;
-    this.assistState = assistStateFor(NO_ASSISTS);
-    this.tempoClockMs = 0;
-    this.tempo = NEW_TEMPO;
     this.tempoRow = [];
   }
 
@@ -578,9 +547,7 @@ export class GameScene extends Phaser.Scene {
       this.personalities = [];
       // Anchor the clock off the view the match started with — waiting for the next state_sync
       // would leave the first turn showing nothing.
-      this.turnWarnMs = config.online.view.settings.warnMs;
-      this.latchTurnBudget(config.online.view);
-      this.turnDeadlineAt = config.online.view.turnMsLeft === null ? null : Date.now() + config.online.view.turnMsLeft;
+      this.followServerClock(config.online.view);
     } else {
       this.personalities = config.players.map((p) => (p.isAi ? (p.personality ?? 'juninho') : null));
       const playerCfgs = config.players.map((p) => ({
@@ -597,28 +564,11 @@ export class GameScene extends Phaser.Scene {
       // Not the tutorial: a lesson being read is not a turn being taken, and a clock would time
       // out the step the player is still reading.
       const mode = settings.get().speedMode;
-      if (mode === 'tempo' && !config.tutorial) {
-        // Tempo runs on a personal clock like Time Attack, but nothing tops it up on its own:
-        // Recover is the increment, and it has to be earned.
-        this.tempoClockMs = TEMPO_START_CLOCK_MS;
-        this.tempo = NEW_TEMPO;
-        this.turnWarnMs = TEMPO_WARN_MS;
-      } else if (mode !== 'off' && mode !== 'tempo' && !config.tutorial) {
-        const preset = BLITZ_PRESETS[mode];
-        this.blitzMs = mode === 'custom' ? settings.get().blitzTurnMs : preset.turnMs;
-        this.turnBudgetMs = this.blitzMs;
-        // The warning covers the back half of the turn, whatever the difficulty picked: a fixed
-        // 4s would be the whole of an Expert turn and a third of an Easy one.
-        this.turnWarnMs = Math.round(this.blitzMs * 0.5);
-        // The difficulty sets how strong each assist is; the two switches decide whether it is
-        // there at all. Neither can take the other's decision away.
-        this.assists = {
-          ...NO_ASSISTS,
-          panicMs: settings.get().blitzPanic ? preset.assists.panicMs : 0,
-          panicUses: settings.get().blitzPanic ? preset.assists.panicUses : 0,
-          lastBreathMs: settings.get().blitzLastBreath ? preset.assists.lastBreathMs : 0,
-        };
-        this.assistState = assistStateFor(this.assists);
+      if (mode !== 'off' && !config.tutorial) {
+        const { blitzTurnMs, blitzPanic, blitzLastBreath } = settings.get();
+        this.clock = mode === 'tempo'
+          ? MatchClock.tempo()
+          : MatchClock.blitz(mode, { customTurnMs: blitzTurnMs, panic: blitzPanic, lastBreath: blitzLastBreath });
       }
       // The play log listens for this match only, and stops when it ends — see the shutdown
       // handler below. A finished match can never record into the next one (ARCH-007).
@@ -668,7 +618,7 @@ export class GameScene extends Phaser.Scene {
         // Same hold as the pause overlay: a phone call must not cost a turn. `??=` because one
         // backgrounding can fire twice (visibilitychange and pagehide), and an overlay that is
         // already open keeps its own hold, which covers this time too.
-        if (this.locallyTimed()) this.resumeFromHidden ??= this.holdForOverlay();
+        if (this.clock.local) this.resumeFromHidden ??= this.holdForOverlay();
       }),
       onAppVisible(() => {
         this.resumeFromHidden?.();
@@ -772,7 +722,7 @@ export class GameScene extends Phaser.Scene {
     if (dealMs > 0) {
       // The first turn's local clock starts when the cards land, not while they are still in the
       // air: a seven-second turn cannot spend its first second on an animation.
-      if (this.locallyTimed() && this.turnDeadlineAt !== null) this.turnDeadlineAt = Date.now() + dealMs + this.turnBudgetMs;
+      this.clock.extend(dealMs);
       this.time.delayedCall(dealMs, () => {
         this.announceTurn();
         debugApi.dealing = false;
@@ -811,7 +761,7 @@ export class GameScene extends Phaser.Scene {
     // private fields — only the three genuinely rendered facts come from here (ARCH-011).
     debugApi.online = matchDebugSurface(this.online!, client, {
       notice: () => this.onlineNoticeText?.text ?? '',
-      turnMsLeft: () => (this.turnDeadlineAt === null ? null : Math.max(0, this.turnDeadlineAt - Date.now())),
+      turnMsLeft: () => this.clock.msLeft(Date.now()),
       comprar: () => this.onComprar(),
     });
     this.onOnlineStatusChange(client.getStatus());
@@ -868,9 +818,7 @@ export class GameScene extends Phaser.Scene {
     this.setOnlinePending(false);
     this.setOnlineNotice('');
     this.ui.lastAiReason = null; // every online seat is a person
-    this.turnDeadlineAt = view.turnMsLeft === null ? null : Date.now() + view.turnMsLeft;
-    this.turnWarnMs = view.settings.warnMs;
-    this.latchTurnBudget(view);
+    this.followServerClock(view);
     this.ui.lastTickSecond = -1;
     this.editor = null;
     if (result.kind === 'desync') {
@@ -1117,7 +1065,10 @@ export class GameScene extends Phaser.Scene {
   private dispatch(action: GameAction): ActionOutcome {
     if (action.actorIndex === this.localSeat) {
       this.noteRhythm();
-      this.noteTempoTurn(action.type === 'confirmTurn');
+      this.clock.noteTempoTurn(Date.now(), {
+        played: action.type === 'confirmTurn',
+        closeCall: this.clockReadout().adrenaline > 0,
+      });
     }
     const outcome = this.match!.dispatch(action);
     if (!outcome.ok) {
@@ -1164,21 +1115,10 @@ export class GameScene extends Phaser.Scene {
 
     // A local Blitz clock runs on the human's turn only: an AI seat already has its own pace
     // (aiThinkDelay), and timing it out would just be the scene racing itself.
-    if (this.tempoClockMs > 0) {
-      // Tempo's turn is as long as the seat's own clock still is, like Time Attack — the mode's
-      // pressure is the clock running out, not a per-turn buzzer.
-      this.turnDeadlineAt = isMyTurn ? Date.now() + this.tempoClockMs : null;
-      this.turnBudgetMs = this.tempoClockMs;
-      this.lastBreathTaken = false;
+    if (this.clock.local) {
+      this.clock.beginTurn(Date.now(), isMyTurn);
       this.ui.lastTickSecond = -1;
       this.renderTempoButtons();
-    } else if (this.blitzMs > 0) {
-      this.turnDeadlineAt = isMyTurn ? Date.now() + this.blitzMs : null;
-      // Budget and breath are per turn: a turn that was extended must not hand the extension, or
-      // its spent breath, to the next one.
-      this.turnBudgetMs = this.blitzMs;
-      this.lastBreathTaken = false;
-      this.ui.lastTickSecond = -1;
     }
 
     if (isMyTurn) {
@@ -1241,11 +1181,11 @@ export class GameScene extends Phaser.Scene {
    * seat learns anything it could not already see.
    */
   private speedPaceScale(): number {
-    if (this.tempoClockMs > 0) return 0.5;
-    if (this.blitzMs <= 0) return 1;
+    if (this.clock.tempoMs > 0) return 0.5;
+    if (this.clock.blitzMs <= 0) return 1;
     // Roughly proportional to the turn, floored so a personality never becomes instant: the tells
     // are how the four characters read as people.
-    return Math.max(0.3, Math.min(1, this.blitzMs / 12_000));
+    return Math.max(0.3, Math.min(1, this.clock.blitzMs / 12_000));
   }
 
   /** Draft undo/redo/reset — shared by the toolbar buttons, keyboard shortcuts and the e2e hook,
@@ -1822,8 +1762,8 @@ export class GameScene extends Phaser.Scene {
     // readout off its own deadline. Built before the online block so both paths share one ticker.
     // Rebuilt with the rest of the static UI: buildStaticUi re-runs on every orientation flip, and
     // a Tempo row left behind would sit at the previous layout's coordinates (D6).
-    if (this.tempoClockMs > 0) this.renderTempoButtons();
-    if (this.online || this.locallyTimed()) {
+    if (this.clock.tempoMs > 0) this.renderTempoButtons();
+    if (this.online || this.clock.local) {
       const slot = this.online ? this.r.onlineTimer : this.r.speedClock;
       this.onlineTimerText = label(this, slot.x, slot.y, '', this.online ? 8 : 10, TEXT.muted)
         .setOrigin(0, 0.5)
@@ -1873,8 +1813,6 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** Single set point for the online notice: an empty message hides the whole object, so its
-   * backing strip never lingers as an empty box over the table. */
   /**
    * The server ended someone's turn for them. The authoritative result already arrived as a
    * state_sync (which threw away whatever draft this client had), so this is only the sentence
@@ -1908,63 +1846,22 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** One-second-resolution readout of the server's clock. Never authoritative: it renders
-   * `turnDeadlineAt`, which only a server state_sync can move, and reaching zero here does
-   * nothing but show 0s until the server's own tick lands. */
+  /** One-second-resolution readout of the server's clock. Never authoritative
+   * online: only a server state_sync moves that deadline, and reaching zero here does nothing but
+   * show 0s until the server's own tick lands. */
   private updateTurnTimer(): void {
     if (!this.onlineTimerText) return;
     // The pause overlay stops a local clock, and it is only credited back when the overlay closes.
-    if (this.ui.pauseOpen && this.locallyTimed()) return;
+    if (this.ui.pauseOpen && this.clock.local) return;
     // The arithmetic — and every threshold in it — lives in src/ui/turn-clock.ts, where it is
     // unit-tested at its boundaries. What stays here is the two things only a scene can do:
     // paint the readout, and decide whether to make a sound.
-    const clock = turnClockReadout(this.turnDeadlineAt, Date.now(), this.turnWarnMs, this.turnBudgetMs);
+    const clock = this.clockReadout();
     // A local clock has no server tick to fall back on, so reaching zero here is the timeout. In
     // Blitz that is the outcome the server gives an online seat (MULTIPLAYER.md §7b): draw one card,
     // pass, any draft dropped with the turn. In Tempo the clock is survival, so it ends the match.
-    if (this.locallyTimed() && clock.visible && clock.secs === 0 && this.state().phase === 'playing') {
-      // Last Breath first: one extra window per turn, granted by the clock itself rather than by
-      // anything the player has to press. Once per turn by construction (the flag rides on the
-      // clock), so it cannot chain into a turn that never ends.
-      if (this.tempoClockMs > 0) {
-        // Tempo's Last Breath costs Tempo: a seat that banked power survives on it, once per turn,
-        // and a seat that spent everything on Surge does not. Same conversion Recover uses, which
-        // is also Tempo's Panic Button — one mechanic, not three.
-        const saved = this.lastBreathTaken ? null : useTempo(this.tempo, TEMPO_DEFAULTS, 'recover');
-        if (saved?.granted) {
-          this.tempo = saved.state;
-          this.tempoClockMs = saved.clockMs;
-          this.turnDeadlineAt = Date.now() + saved.clockMs;
-          this.turnBudgetMs = saved.clockMs;
-          this.lastBreathTaken = true;
-          playlog.record('speed:lastBreath', { mode: 'tempo' });
-          this.setOnlineNotice(t('speed.lastBreath'), 2000);
-          haptic('bump');
-          this.renderTempoButtons();
-          return;
-        }
-        // Out of time and out of power: Tempo's clock is survival, so that is the match.
-        this.tempoClockMs = 0;
-        this.turnDeadlineAt = null;
-        this.onTempoLoss();
-        return;
-      }
-      const breath = enterLastBreath(this.localClock(), this.assists);
-      if (breath.entered) {
-        this.turnDeadlineAt = Date.now() + this.assists.lastBreathMs;
-        this.lastBreathTaken = true;
-        playlog.record('speed:lastBreath', { mode: 'blitz' });
-        this.setOnlineNotice(t('speed.lastBreath'), 2000);
-        haptic('bump');
-        return;
-      }
-      // Fold the timeout in before clearing the deadline: a turn the clock took is exactly the
-      // turn that breaks the streak, and a cleared deadline would make the fold a no-op.
-      this.noteRhythm();
-      playlog.record('speed:timeout', { budgetMs: this.turnBudgetMs, streak: this.rhythm.streak });
-      this.turnDeadlineAt = null;
-      playSfx(this, 'sfx-invalid', 0.3);
-      this.dispatch({ type: 'drawAndEndTurn', actorIndex: this.state().activePlayerIndex });
+    if (this.clock.local && clock.visible && clock.secs === 0 && this.state().phase === 'playing') {
+      this.onLocalTimeUp();
       return;
     }
     if (!clock.visible) {
@@ -1992,18 +1889,29 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /**
-   * The local clock as the timing domain sees it. The scene tracks a deadline rather than a start
-   * instant (that is what the readout needs), so this rebuilds the domain's view of it for the
-   * one place that needs the whole clock rather than the time left.
-   */
-  private localClock(): TurnClock {
-    return {
-      startedAt: this.turnDeadlineAt === null ? null : 0,
-      budgetMs: this.turnBudgetMs,
-      bonusClaimed: false,
-      lastBreathUsed: this.lastBreathTaken,
-    };
+  private clockReadout(): TurnClockReadout {
+    return turnClockReadout(this.clock.deadlineAt, Date.now(), this.clock.warnMs, this.clock.budgetMs);
+  }
+
+  /** Say and do what the local clock decided when it reached zero. */
+  private onLocalTimeUp(): void {
+    // Read before asking: a lost Tempo match has no clock left to tell the mode by.
+    const mode = this.clock.tempoMs > 0 ? 'tempo' : 'blitz';
+    const result = this.clock.timeUp(Date.now());
+    if (result === 'lastBreath') {
+      playlog.record('speed:lastBreath', { mode });
+      this.setOnlineNotice(t('speed.lastBreath'), 2000);
+      haptic('bump');
+      if (mode === 'tempo') this.renderTempoButtons();
+      return;
+    }
+    if (result === 'matchLost') {
+      this.onTempoLoss();
+      return;
+    }
+    playlog.record('speed:timeout', { budgetMs: this.clock.budgetMs, streak: this.clock.rhythm.streak });
+    playSfx(this, 'sfx-invalid', 0.3);
+    this.dispatch({ type: 'drawAndEndTurn', actorIndex: this.state().activePlayerIndex });
   }
 
   /**
@@ -2012,7 +1920,8 @@ export class GameScene extends Phaser.Scene {
    * cannot buy two — and the refusal is silent by design, because the button is a clock face.
    */
   private onPanic(): void {
-    if (this.turnDeadlineAt === null || this.state().activePlayerIndex !== this.localSeat) return;
+    const leftMs = this.clock.msLeft(Date.now());
+    if (leftMs === null || this.state().activePlayerIndex !== this.localSeat) return;
     if (this.online) {
       // Online the button only asks: the server owns the clock, refuses a spent budget, and the
       // next state_sync is what actually moves the deadline. One control, two powers, in the order
@@ -2021,34 +1930,17 @@ export class GameScene extends Phaser.Scene {
       else if ((this.online.freezeLeft[this.localSeat] ?? 0) > 0) this.net?.useFreeze();
       return;
     }
-    const result = usePanic(this.localClock(), this.assistState, this.assists);
-    if (!result.granted) return;
-    this.assistState = result.state;
-    playlog.record('speed:panic', { leftMs: Math.max(0, this.turnDeadlineAt - Date.now()) });
-    this.turnDeadlineAt += this.assists.panicMs;
-    this.turnBudgetMs += this.assists.panicMs;
+    if (!this.clock.panic()) return;
+    playlog.record('speed:panic', { leftMs });
     playSfx(this, 'sfx-feito', 0.4);
     haptic('bump');
-    this.setOnlineNotice(t('speed.panicUsed', { s: Math.round(this.assists.panicMs / 1000) }), 2000);
+    this.setOnlineNotice(t('speed.panicUsed', { s: Math.round(this.clock.assists.panicMs / 1000) }), 2000);
     this.updateTurnTimer();
   }
 
-  /**
-   * One decision, folded into Perfect Rhythm. Reads the clock this scene is already rendering, so
-   * an untimed match (no deadline) simply leaves the streak alone. A timeout goes through here too
-   * and breaks the streak, which is the point: the clock ran out.
-   */
   private noteRhythm(): void {
-    if (this.turnDeadlineAt === null || this.turnBudgetMs <= 0) return;
-    const msLeft = Math.max(0, this.turnDeadlineAt - Date.now());
     const roomSettings = this.online?.settings;
-    if (roomSettings && isTimeAttack(roomSettings)) {
-      // No per-turn budget to take a fraction of: Time Attack keeps rhythm by the increment, so a
-      // turn that paid for itself is a turn in rhythm.
-      this.rhythm = noteTurnUsed(this.rhythm, this.turnBudgetMs - msLeft, roomSettings.incrementMs);
-      return;
-    }
-    this.rhythm = noteTurnTaken(this.rhythm, startTurn(0, this.turnBudgetMs), msLeft);
+    this.clock.noteRhythm(Date.now(), roomSettings && isTimeAttack(roomSettings) ? roomSettings.incrementMs : undefined);
   }
 
   /**
@@ -2094,22 +1986,23 @@ export class GameScene extends Phaser.Scene {
   private renderTempoButtons(): void {
     for (const o of this.tempoRow) o.destroy();
     this.tempoRow = [];
-    if (this.tempoClockMs <= 0 || this.state().activePlayerIndex !== this.localSeat) return;
+    if (this.clock.tempoMs <= 0 || this.state().activePlayerIndex !== this.localSeat) return;
     const abilities: { key: TempoAbility; glyph: string }[] = [
       { key: 'freeze', glyph: '\u2744' },
       { key: 'recover', glyph: '+' },
       { key: 'surge', glyph: '\u26a1' },
     ];
     // Tempo's two other numbers, in words, on the same row as the powers they pay for.
-    const level = heatLevel(this.tempo.heat, TEMPO_HEAT);
+    const { tempo, heat } = this.clock.tempo;
+    const level = heatLevel(heat, TEMPO_HEAT);
     const hud = label(this, this.r.tempoHud.x, this.r.tempoHud.y,
-      t('tempo.hud', { tempo: this.tempo.tempo, heat: t(`tempo.heat.${level}`) }), 8,
+      t('tempo.hud', { tempo, heat: t(`tempo.heat.${level}`) }), 8,
       level === 'overheat' ? TEXT.error : level === 'hot' ? TEXT.warning : TEXT.muted).setOrigin(0, 0.5);
     this.tempoRow.push(hud);
     abilities.forEach(({ key, glyph }, i) => {
       const spec = this.r.tempoButtons[i]!;
       const cost = tempoCost(TEMPO_DEFAULTS, key);
-      const afford = this.tempo.tempo >= cost && heatLevel(this.tempo.heat, TEMPO_HEAT) !== 'overheat';
+      const afford = tempo >= cost && level !== 'overheat';
       // The cost is on the face, so what a power takes is never a thing to remember.
       const btn = new PixelButton(this, spec.x, spec.y, `${glyph}${cost}`, () => this.onTempoAbility(key), {
         textureBase: 'btn-small', w: spec.w, h: spec.h, size: spec.size,
@@ -2124,47 +2017,19 @@ export class GameScene extends Phaser.Scene {
   /** Spend Tempo. The domain refuses what cannot be paid for, what is already running and
    * anything at all while the seat is overheated — the lockout Overheat exists to be. */
   private onTempoAbility(ability: TempoAbility): void {
-    if (this.tempoClockMs <= 0 || this.state().activePlayerIndex !== this.localSeat) return;
-    const result = useTempo(this.tempo, TEMPO_DEFAULTS, ability);
-    if (!result.granted) {
+    if (this.clock.tempoMs <= 0 || this.state().activePlayerIndex !== this.localSeat) return;
+    if (!this.clock.spendTempo(ability)) {
       playSfx(this, 'sfx-invalid', 0.3);
       return;
     }
-    this.tempo = result.state;
-    // Clock, budget and deadline move together: the turn is charged `budget - left`, so a deadline
-    // moved alone would refund the time already spent on this turn as well.
-    this.tempoClockMs += result.clockMs;
-    this.turnBudgetMs += result.clockMs;
     // Local evidence only: the session play log the player can export, never an upload
     // (tests/no-telemetry.test.ts). Counts and durations, no identifiers.
-    playlog.record('tempo:spend', { ability, tempoLeft: result.state.tempo, clockMs: this.tempoClockMs });
-    if (this.turnDeadlineAt !== null) this.turnDeadlineAt += result.clockMs;
+    playlog.record('tempo:spend', { ability, tempoLeft: this.clock.tempo.tempo, clockMs: this.clock.tempoMs });
     playSfx(this, 'sfx-feito', 0.4);
     haptic('bump');
     this.setOnlineNotice(t(`tempo.used.${ability}`), 2000);
     this.renderTempoButtons();
     this.updateTurnTimer();
-  }
-
-  /**
-   * One completed Tempo turn: the clock is charged what the turn cost, and Tempo, Heat and Surge
-   * are folded from what the turn was. Adrenaline rides on the clock share, so a seat near zero
-   * earns double and heats double — the comeback and the risk are the same lever.
-   */
-  private noteTempoTurn(played: boolean): void {
-    if (this.tempoClockMs <= 0 || this.turnDeadlineAt === null) return;
-    const left = Math.max(0, this.turnDeadlineAt - Date.now());
-    const used = Math.max(0, this.turnBudgetMs - left);
-    const closeCall = turnClockReadout(this.turnDeadlineAt, Date.now(), this.turnWarnMs, this.turnBudgetMs).adrenaline > 0;
-    // At least 1 ms: a turn finished on the last instant was still finished, and 0 means "not a
-    // Tempo match" everywhere else in this scene.
-    this.tempoClockMs = Math.max(1, spendClock(this.tempoClockMs, used, 0).clockMs);
-    this.tempo = noteTempoTurn(this.tempo, TEMPO_DEFAULTS, TEMPO_HEAT, {
-      played,
-      inRhythm: this.rhythm.streak > 0,
-      closeCall,
-      clockShare: this.tempoClockMs / TEMPO_START_CLOCK_MS,
-    });
   }
 
   /** A seat's Time Attack clock in ms, or null in any mode that has no personal clocks. The
@@ -2174,25 +2039,23 @@ export class GameScene extends Phaser.Scene {
     const clocks = this.online?.clocksMs ?? [];
     const stored = clocks[playerIndex];
     if (stored === undefined) return null;
-    if (playerIndex === this.state().activePlayerIndex && this.turnDeadlineAt !== null) {
-      return Math.max(0, this.turnDeadlineAt - Date.now());
-    }
-    return stored;
+    const running = playerIndex === this.state().activePlayerIndex ? this.clock.msLeft(Date.now()) : null;
+    return running ?? stored;
   }
 
   /** The Panic Button as text on the clock face: `+5s` while one is available, nothing once it is
    * spent or switched off. A word, not a colour, so it survives every colour-vision setting. */
   private panicMarker(): string {
-    if (this.turnDeadlineAt === null || this.state().activePlayerIndex !== this.localSeat) return '';
+    if (this.clock.deadlineAt === null || this.state().activePlayerIndex !== this.localSeat) return '';
     if (this.panicLeftHere() <= 0) return '';
-    const ms = this.online ? this.online.settings.panicMs : this.assists.panicMs;
+    const ms = this.online ? this.online.settings.panicMs : this.clock.assists.panicMs;
     return ` +${Math.round(ms / 1000)}s`;
   }
 
   /** What else the clock face is carrying: a freeze still available, and time already borrowed.
    * Both are words and numbers, never a colour on its own. */
   private speedMarkers(): string {
-    if (this.tempoClockMs > 0) return '';
+    if (this.clock.tempoMs > 0) return '';
     if (!this.online || this.state().activePlayerIndex !== this.localSeat) return '';
     let out = '';
     if (this.panicLeftHere() <= 0 && (this.online.freezeLeft[this.localSeat] ?? 0) > 0) {
@@ -2203,17 +2066,17 @@ export class GameScene extends Phaser.Scene {
     return out;
   }
 
-  /** Panic Buttons this seat has left — the server's count online, the scene's own offline. */
+  /** Panic Buttons this seat has left — the server's count online, the match clock's own offline. */
   private panicLeftHere(): number {
-    if (!this.online) return this.assistState.panicLeft;
+    if (!this.online) return this.clock.panicLeft;
     return this.online.panicLeft[this.localSeat] ?? 0;
   }
 
   /** The streak as a quiet run of pips beside the clock — never a number, never a colour of its
    * own, and nothing at all below two in a row, so it reads as a rhythm rather than a score. */
   private rhythmMarker(): string {
-    if (this.rhythm.streak < 2) return '';
-    return ' ' + '\u25aa'.repeat(Math.min(5, this.rhythm.streak));
+    if (this.clock.rhythm.streak < 2) return '';
+    return ' ' + '\u25aa'.repeat(Math.min(5, this.clock.rhythm.streak));
   }
 
   private setOnlineNotice(message: string, clearAfterMs = 0): void {
@@ -2226,15 +2089,15 @@ export class GameScene extends Phaser.Scene {
     this.onlineNoticeText?.setText(message).setVisible(message !== '');
   }
 
-  private latchTurnBudget(view: GameView): void {
-    const latched = view.turn === this.ui.lastBudgetTurn ? this.turnBudgetMs : null;
-    this.turnBudgetMs = onlineTurnBudgetMs(view.settings, view.turnMsLeft, latched);
+  /** Re-anchor the clock on what the server just said about the turn. */
+  private followServerClock(view: GameView): void {
+    const latched = view.turn === this.ui.lastBudgetTurn ? this.clock.budgetMs : null;
+    this.clock.follow({
+      deadlineAt: view.turnMsLeft === null ? null : Date.now() + view.turnMsLeft,
+      budgetMs: onlineTurnBudgetMs(view.settings, view.turnMsLeft, latched),
+      warnMs: view.settings.warnMs,
+    });
     this.ui.lastBudgetTurn = view.turn;
-  }
-
-  /** A local match on a clock (Blitz or Tempo): this scene owns the deadline, not a server. */
-  private locallyTimed(): boolean {
-    return this.blitzMs > 0 || this.tempoClockMs > 0;
   }
 
   /** D12: the subset of settings that change how the board/HUD are built (as opposed to how they
@@ -2348,7 +2211,7 @@ export class GameScene extends Phaser.Scene {
       // A local clock stops while the pause overlay is up: the overlay is the one blocking
       // thing in a timed match, and losing a turn to reading the rules screen is a bug, not
       // pressure. Online the deadline is the server's and is never touched here.
-      if (this.locallyTimed() && this.turnDeadlineAt !== null) this.turnDeadlineAt += Date.now() - heldAt;
+      this.clock.extend(Date.now() - heldAt);
     };
   }
 
@@ -2972,7 +2835,6 @@ export class GameScene extends Phaser.Scene {
     this.currentHandOverflow = 0;
     this.currentHandPositions = [];
     this.meldZones = [];
-    this.hideMeldReasonTooltip();
 
     const state = this.state();
     const active = state.activePlayerIndex;
@@ -3109,9 +2971,9 @@ export class GameScene extends Phaser.Scene {
     // re-lays-out (relayout()) but must not close the editor or touch the draft itself.
     const editorMode = this.ui.mexeEditorOpen && this.editor !== null;
     if (editorMode) {
-      this.renderMexeEditor(melds, hand, invalidReasons, interactive, state.config, analysis?.invalidMelds ?? []);
+      this.renderMexeEditor(melds, hand, invalidReasons, interactive, analysis?.invalidMelds ?? []);
     } else {
-      this.layoutMelds(melds, invalidReasons, interactive, state.config, analysis?.invalidMelds ?? []);
+      this.layoutMelds(melds, invalidReasons, interactive, analysis?.invalidMelds ?? []);
       this.layoutHand(hand, interactive, human);
     }
 
@@ -3203,7 +3065,7 @@ export class GameScene extends Phaser.Scene {
 
     // Meld focus view: works in both landscape and portrait (skipping only when the full-screen
     // Mexe editor is already open), with 1-tap split handles when editing a 4+ card meld.
-    if (!editorMode) this.renderMeldFocus(melds, invalidReasons, state.config, analysis?.invalidMelds ?? [], interactive);
+    if (!editorMode) this.renderMeldFocus(melds, invalidReasons, analysis?.invalidMelds ?? [], interactive);
 
     if (this.tutorialDirector) this.renderTutorialOverlay();
   }
@@ -3570,12 +3432,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * Hover-only reason tooltip for an invalid meld (rounded dark rect + yellow text). Shown only
-   * while the pointer is over the meld's ✗ badge, so it never permanently occludes a neighboring
-   * meld the way an always-on label would at crowded tables — the position is still clamped
-   * fully inside the table/HUD area as a defensive belt-and-braces measure.
-   */
-  /**
+   * Reason/role tooltip (rounded dark rect + status-colored text), clamped inside the table/HUD area.
+   *
    * @param status R2: when this tooltip is naming an actual meld-invalid reason, the text colour
    * must match the outline/badge colour for that same meld — both now come from the one
    * STATUS_COLOR map (src/table/snap.ts) keyed by meldStatus(). Omitted for purely informational hints
@@ -3623,7 +3481,6 @@ export class GameScene extends Phaser.Scene {
     melds: readonly Meld[],
     invalidReasons: Map<string, string[]>,
     interactive: boolean,
-    config: RulesConfig,
     rawInvalid: DraftAnalysis['invalidMelds'] = [],
   ): void {
     this.meldGlowRects = [];
@@ -3682,7 +3539,7 @@ export class GameScene extends Phaser.Scene {
 
       // Pan surface: the empty table background, added first (lowest depth) so a card sitting on
       // top of it always wins the pointer hit-test — dragging a card can never start a pan, and
-      // panning can never move a card. See tests/pan-precedence in e2e for the guard.
+      // panning can never move a card. See zoom-card-drag-precedence in e2e/screenshot.spec.ts.
       const panBg = this.add
         .rectangle(this.r.tableLeft + this.r.tableAreaW / 2, this.r.tableTop + (this.r.tableBottom - this.r.tableTop) / 2, this.r.tableAreaW, this.r.tableBottom - this.r.tableTop, SURFACE.scrim, 0)
         .setDepth(-5)
@@ -3820,7 +3677,7 @@ export class GameScene extends Phaser.Scene {
           const reasonText = reasons.join('\n');
           // Enlarged hit rect: the glyph itself is a few px, far under a usable touch target.
           // Kept small on touch/portrait (2px) — a bigger pad here covers the card art
-          // underneath and wins the hit test over tap/drag on the card (see IOS_UI_UX_AUDIT.md).
+          // underneath and wins the hit test over tap/drag on the card.
           const pad = strong ? 2 : 5;
           badge.setInteractive(
             new Phaser.Geom.Rectangle(-pad, -pad, badge.width + pad * 2, badge.height + pad * 2),
@@ -3956,7 +3813,7 @@ export class GameScene extends Phaser.Scene {
         // there, static, under reduced motion.
         if (detail?.conflictCardIds.includes(card.id)) {
           const ring = applyMask(
-            this.add.rectangle(x, y, cw + 4, ch + 4).setStrokeStyle(2, parseInt(STATUS_COLOR.illegal.text.slice(1), 16), 0.95).setDepth(4),
+            this.add.rectangle(x, y, cw + 4, ch + 4).setStrokeStyle(2, toInt(STATUS_COLOR.illegal.text), 0.95).setDepth(4),
           );
           this.hud.push(ring);
           const dur = feelMs('normal');
@@ -3990,14 +3847,6 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  /**
-   * Meld focus view (Task 2, landscape only): a big read-only look at one meld plus its invalid
-   * reason(s), opened via the 🔍 icon layoutMelds() draws on every meld zone. Dismissible by the ✕
-   * or a tap anywhere outside the panel. Reuses the ghost-preview panel's own look (dark rounded
-   * rect, small status-colored text, card row) so the board never grows a second panel style.
-   * Purely additive drawing over whatever renderAll() already built this pass — never touches the
-   * editor/draft, so it can never disagree with (or mutate) the real board.
-   */
   /** Splits a meld at visual `splitIndex` in its display-sorted order `sortedCards`, preserving
    * `DraftEditor.splitMeld` when the draft meld is already display-ordered and falling back to
    * card-by-card moves if the player built the draft meld out of order. */
@@ -4031,11 +3880,9 @@ export class GameScene extends Phaser.Scene {
   private renderMeldFocus(
     melds: readonly Meld[],
     invalidReasons: Map<string, string[]>,
-    config: RulesConfig,
     rawInvalid: DraftAnalysis['invalidMelds'] = [],
     interactive = false,
   ): void {
-    void config;
     if (this.focusedMeldId === null) return;
     const meld = melds.find((m) => m.id === this.focusedMeldId);
     if (!meld) {
@@ -4093,7 +3940,7 @@ export class GameScene extends Phaser.Scene {
     const rowY = cy - panelH / 2 + 14 + splitHeaderH + ch / 2;
     const startX = cx - cardsW / 2 + cw / 2;
     cards.forEach((card, i) => {
-      const key = card.isJoker ? 'card-joker' : `card-${card.suit}-${card.rank}`;
+      const key = cardTextureKey(card);
       const x = startX + i * gap;
       const img = this.add.image(x, rowY, key).setDisplaySize(cw, ch).setDepth(702);
       objs.push(img);
@@ -4175,13 +4022,8 @@ export class GameScene extends Phaser.Scene {
   private sortedHandWithBreaks(hand: readonly Card[]): { cards: Card[]; groupBreaks: Set<number> } {
     if (this.sortMode === 'melds') return sortHandByMelds(hand);
     const cards = [...hand].sort((a, b) => {
-      if (a.isJoker || b.isJoker) {
-        if (a.isJoker && b.isJoker) return a.id.localeCompare(b.id);
-        return a.isJoker ? 1 : -1;
-      }
-      return this.sortMode === 'suit'
-        ? a.suit!.localeCompare(b.suit!) || a.rank! - b.rank!
-        : a.rank! - b.rank! || a.suit!.localeCompare(b.suit!);
+      if (this.sortMode === 'suit' || a.isJoker || b.isJoker) return compareSuitRank(a, b);
+      return a.rank! - b.rank! || a.suit!.localeCompare(b.suit!) || a.id.localeCompare(b.id);
     });
     return { cards, groupBreaks: new Set() };
   }
@@ -4351,7 +4193,6 @@ export class GameScene extends Phaser.Scene {
     hand: readonly Card[],
     invalidReasons: Map<string, string[]>,
     interactive: boolean,
-    config: RulesConfig,
     rawInvalid: DraftAnalysis['invalidMelds'] = [],
   ): void {
     this.mexeListPanTargets = [];
@@ -4428,7 +4269,7 @@ export class GameScene extends Phaser.Scene {
       if (!meld) continue;
       const cards = sortMeldCards(meld.cards);
       cards.forEach((card, i) => {
-        const key = card.isJoker ? 'card-joker' : `card-${card.suit}-${card.rank}`;
+        const key = cardTextureKey(card);
         const img = this.add.image(zones.meldList.x + 8 + cw / 2 + i * (cw * 0.7), y + MELD_LIST_ROW_H / 2, key).setDisplaySize(cw, ch).setDepth(2);
         this.hud.push(img);
         this.cardSprites.push(img);
@@ -4487,7 +4328,7 @@ export class GameScene extends Phaser.Scene {
         // B1: the exact conflicting card(s) pulse here too — same visual as layoutMelds, static
         // under reduced motion (the ring itself, not just the pulse, is the cue).
         if (wsDetail?.conflictCardIds.includes(card.id)) {
-          const ring = this.add.rectangle(x, cardY, wcw + 4, wch + 4).setStrokeStyle(2, parseInt(STATUS_COLOR.illegal.text.slice(1), 16), 0.95).setDepth(4);
+          const ring = this.add.rectangle(x, cardY, wcw + 4, wch + 4).setStrokeStyle(2, toInt(STATUS_COLOR.illegal.text), 0.95).setDepth(4);
           this.hud.push(ring);
           const dur = feelMs('normal');
           if (dur > 0) this.tweens.add({ targets: ring, scaleX: 1.08, scaleY: 1.08, duration: dur, yoyo: true, repeat: -1, ease: FEEL.normal.ease });
@@ -4664,7 +4505,7 @@ export class GameScene extends Phaser.Scene {
     draggable = true,
     vPad?: number,
   ): Phaser.GameObjects.Image {
-    const key = card.isJoker ? 'card-joker' : `card-${card.suit}-${card.rank}`;
+    const key = cardTextureKey(card);
     const w = CARD_W * scale;
     const h = CARD_H * scale;
     const sprite = this.add.image(x, y, key).setDisplaySize(w, h);
@@ -4833,8 +4674,6 @@ export class GameScene extends Phaser.Scene {
     this.showDropZoneHighlights();
   }
 
-  /** True inside the table drop area, matching `onCardDropped`'s own bounds check exactly — hover
-   * preview and drop resolution must never disagree on where "the empty table" is. */
   /**
    * Scrolls a zoomed table when a dragged card is held near its top or bottom edge, so a meld that
    * is off-screen can still be reached in one gesture. Below the dead zone nothing happens at all,
@@ -4980,7 +4819,7 @@ export class GameScene extends Phaser.Scene {
     const startX = cx - cardsW / 2;
     const objs: Phaser.GameObjects.GameObject[] = [g];
     cards.forEach((card, i) => {
-      const key = card.isJoker ? 'card-joker' : `card-${card.suit}-${card.rank}`;
+      const key = cardTextureKey(card);
       const x = startX + i * cardGap + cw / 2;
       objs.push(this.add.image(x, rowY, key).setDisplaySize(cw, ch).setAlpha(0.75).setDepth(501));
       const hint = jokerLabels.get(card.id);
@@ -5380,7 +5219,4 @@ export class GameScene extends Phaser.Scene {
     });
     this.activeEmotes.set(playerIndex, { objs: targets, timer });
   }
-
 }
-
-export { rankLabel };

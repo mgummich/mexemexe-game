@@ -64,7 +64,7 @@ legality.
 |---|---|
 | `src/rules` | deck, seeded rng (`rng.ts`), shuffle, deal (`createNewGame`), meld analysis, table validation, turn legality, card conservation, win check, serialize, `draftFromCardIds` (card ids → draft, used by the server and by replay), `hash.ts` (one FNV-1a, shared by the wire digest and the replay digest) |
 | `src/core` | `EventBus` (`events.ts`), settings + `localStorage` persistence, session play log, objective hints, results summary, error recovery, app sleep/resume, PWA registration |
-| `src/game-state` | `actions.ts`: the local gameplay-action vocabulary and the pure `applyGameAction`. `store.ts`: `GameStore`, the one mutable slot for the committed local `GameState`, which only `dispatch` replaces — it emits nothing and imports no bus, so an online client and a server could both hold one. `match.ts`: `LocalMatch`, the local match's application boundary (turn cycle, AI turn routing, per-instance notifications). `replay.ts`: the deterministic reproduction format (record, validate, run). `timing.ts`: the one timing domain every timed mode runs on — turn clock, Perfect Rhythm, the assists, personal clocks, Heat and Tempo — pure, with `now` passed in, shared by the server and the client (see [specs/speed-modes-timing.md](specs/speed-modes-timing.md)) |
+| `src/game-state` | `actions.ts`: the local gameplay-action vocabulary and the pure `applyGameAction`. `store.ts`: `GameStore`, the one mutable slot for the committed local `GameState`, which only `dispatch` replaces — it emits nothing and imports no bus, so an online client and a server could both hold one. `match-clock.ts`: `MatchClock`, the running Blitz/Tempo clock and what its reaching zero means (the scene passes `now`, and paints). `match.ts`: `LocalMatch`, the local match's application boundary (turn cycle, AI turn routing, per-instance notifications). `replay.ts`: the deterministic reproduction format (record, validate, run). `timing.ts`: the one timing domain every timed mode runs on — turn clock, Perfect Rhythm, the assists, personal clocks, Heat and Tempo — pure, with `now` passed in, shared by the server and the client (see [specs/speed-modes-timing.md](specs/speed-modes-timing.md)) |
 | `src/mexe-mode` | draft state: melds under edit, cards played from hand, undo/redo history |
 | `src/ai` | `observation.ts` (the seat's player view), `evaluate.ts` (the neutral comparison of legal candidates), `ai.ts` (`SimpleAi`, `RearrangerAi`, the four personalities and difficulty tiers; presentation constants live in `src/ui/ai-style.ts`) |
 | `src/net` | `protocol.ts` (shared wire types, redaction, boundary validation), `client.ts` (browser socket), `viewToState.ts` (server view → local-shaped state), `online-session.ts` (`OnlineSession`: the online match's application state and every policy over a server frame — staleness, desync/resync, seat-gap translation, missed-turn limit), `lobby.ts` (`LobbyMachine`: the explicit lobby state and its transitions), `errors.ts` |
@@ -78,7 +78,7 @@ legality.
 | `src/tutorial` | scripted steps, fixture table, step director. `script.ts` carries the lesson's learning objectives, step by step |
 | `src/demo` | `?showcase=` scenarios used by the screenshot suite |
 | `src/verification` | `debug-api.ts` (`window.__MEXE__` shape and installation), `online-debug.ts` (the online surface, **built from** `OnlineSession`/`LobbyMachine` rather than assembled by them) — see [TESTING.md](TESTING.md) |
-| `server/` | Rust crate (`server/Cargo.toml`): `main.rs` process + HTTP `/health`/`/metrics` + WebSocket upgrades/timers/signals + `--healthcheck`, `app.rs` constructible protocol dispatcher + broadcaster + matchmaking/rate-limit coordinator, `rooms.rs` room/turn authority, `seat.rs` one chair (type, creation, absence), `match_ledger.rs` per-match public round stats + privacy-scrubbed crash replay capture, `connections.rs` socket registry and rate-limit windows, `matchmaking.rs` casual FIFO queue, `metrics.rs` counters + Prometheus text, `config.rs` env parsing, `log.rs` redacting logger, plus `rules.rs`, `protocol.rs`, `timing.rs`, `replay.rs`, `rng.rs`, `hash.rs` and `display_name.rs` locked to TypeScript via `tests/rules-rust-parity.test.ts` |
+| `server/` | Rust crate (`server/Cargo.toml`): `main.rs` process + HTTP `/health`/`/metrics` + WebSocket upgrades/timers/signals + `--healthcheck`, `app.rs` constructible protocol dispatcher + broadcaster + matchmaking/rate-limit coordinator, `rooms.rs` room/turn authority, `seat.rs` one chair (type, creation, absence), `match_ledger.rs` per-match public round stats, `connections.rs` socket registry and rate-limit windows, `matchmaking.rs` casual FIFO queue, `metrics.rs` counters + Prometheus text, `config.rs` env parsing, `log.rs` redacting logger, plus `rules.rs`, `protocol.rs`, `timing.rs`, `rng.rs`, `hash.rs` and `display_name.rs` locked to TypeScript via `tests/rules-rust-parity.test.ts` |
 
 ## Data model
 
@@ -332,10 +332,12 @@ Full protocol, room lifecycle, reconnect and alpha limits: [MULTIPLAYER.md](MULT
 ## RNG
 
 `mulberry32(seed)` in `src/rules/rng.ts` — the deterministic contract lives beside the
-domain that consumes it (ARCH-010 resolved). The seed comes from `?seed=` or the
-clock at boot and is recorded in state and logs; all shuffles and AI tie-breaks
-draw from the state's stream, so the same seed replays the same deal and the
-same AI decisions. Online, the **server** picks the seed.
+domain that consumes it (ARCH-010 resolved). Offline, the seed comes from `?seed=` or the
+clock at boot and is recorded in state and logs; local shuffles draw from the state's
+stream and AI tie-breaks are deterministic and lexicographic, so the same seed replays the
+same deal and the same AI decisions. Online, live deals have no seed and shuffle directly
+from the OS CSPRNG (`getrandom` in `server/src/rooms.rs`, [THREAT_MODEL.md](THREAT_MODEL.md) TM-23);
+only non-production `MEXE_TEST_SEED` restores a seeded deal for deterministic test harnesses.
 
 ## Assets and rendering
 
@@ -490,13 +492,13 @@ no-op:
 | Where | Shape | Diagnostic path |
 |---|---|---|
 | rules invariants | `RulesError` with a `RulesInvariantErrorCode` (`badPlayerCount`, `deckTooSmall`, `illegalConfirm`, `corruptState`) | client: `window.onerror` → `__MEXE__.errors` + toast + return to menu (`src/main.ts`, `src/core/error-recovery.ts`). Server: `log.error` |
-| server message handler | any `RulesError` or panic | `message_handler_error` + `messageHandlerErrorsTotal`, client gets `internal_error` with no detail |
-| server turn tick | any `RulesError` | room dropped, `room_crashed` logged with the error *type* (`errorFields`), sockets closed |
+| server message handler | any `RulesError` or panic | `message_handler_error` + `message_handler_errors_total`, client gets `internal_error` with no detail |
+| server turn tick | any `RulesError` | room dropped, `room_crashed` logged with the error *type* (`error_fields`), sockets closed |
 | anything else in the process | any panic | `uncaught_exception` → exit 1, supervisor restarts |
 
 Error codes are stable, presentation-neutral and localization-independent.
-`ServerErrorCode` lives in `src/net/protocol.ts` (one owner, shared by both
-runtimes); `ReasonCode` lives in `src/rules/types.ts`. No UI branches on an
+`ServerErrorCode` lives in `src/net/protocol.ts` and is mirrored in `server/src/protocol.rs`
+under `tests/rules-rust-parity.test.ts`; `ReasonCode` lives in `src/rules/types.ts` (mirrored in `server/src/rules.rs`). No UI branches on an
 error *message*: `msg.message` is developer detail for logs and the trace, and
 a raw exception text is never sent to a client or shown to a player.
 
@@ -527,7 +529,7 @@ are code.
 | MATCH_CONFIG (online) | `RoomSettings` (`src/net/protocol.ts`), server-owned | `normalizeRoomSettings` — presets are taken whole, `custom` is clamped to `CUSTOM_BOUNDS` | The client proposes and renders; it never applies a value. The lobby UI reads `CUSTOM_BOUNDS` rather than keeping its own ranges. |
 | PLAYER_PREFERENCE | `src/core/settings.ts` over `src/core/persistence.ts` | `parseSave` — unknown/mistyped values fall back per field | Persisted in `mexe-save`. |
 | CLIENT_RUNTIME_CONFIG | `src/config.ts` | — | `resolveWsUrl` only: `?ws=` → `VITE_WS_URL` → same-origin default. |
-| SERVER_RUNTIME_CONFIG | `server/src/config.rs` `load_config_from` | once, at startup; a bad value exits with a message naming the variable | The env table is [OPERATIONS.md](OPERATIONS.md). Room capacity, reconnect grace and idle lifetime default to the room aggregate's own constants (`server/src/rooms.rs`), imported rather than restated. |
+| SERVER_RUNTIME_CONFIG | `server/src/config.rs` `load_config` / `load_config_from_process_env` | once, at startup; a bad value exits with a message naming the variable | The env table is [OPERATIONS.md](OPERATIONS.md). Room capacity, reconnect grace and idle lifetime default to `DEFAULT_MAX_ROOMS`, `DEFAULT_DISCONNECT_GRACE_MS` and `DEFAULT_IDLE_TIMEOUT_MS` in `server/src/config.rs` (imported by `server/src/rooms.rs`). |
 | BUILD_CONFIG | `vite.config.ts`, `.env.example` | — | `__APP_VERSION__`, `VITE_WS_URL`. |
 | Shared room shape | `src/net/protocol.ts` | — | `ROOM_CODE_LENGTH`, `MAX_SEATS`, `SERVER_ERROR_CODES`, `TIMER_PRESETS`, `CUSTOM_BOUNDS` — facts both runtimes state, so they are stated once. |
 
@@ -706,20 +708,22 @@ Browser tab
  ├─ game-state + mexe-mode   LocalMatch orchestration, committed state, the turn's draft
  ├─ net/online-session +     online application state and the lobby state machine
  │  net/lobby
- ├─ rules/                   the legality authority — shared with the server verbatim
+ ├─ rules/                   canonical legality authority (mirrored in server/src/rules.rs under parity)
  ├─ ai/                      local opponents (no network, no Phaser)
  ├─ core/ + localization/    settings, save, playlog, PWA, bus, copy
  ├─ verification/            window.__MEXE__ surface for Playwright
- ├─ localStorage             mexe-save (settings/progress/cosmetics), online name + reconnect token
+ ├─ localStorage /           mexe-save + online display name + recent rooms in localStorage;
+ │  sessionStorage           mexe.online.token paired with its endpoint in sessionStorage
  ├─ service worker           offline shell + assets (see PWA_OFFLINE.md)
  └─ net/client.ts ── WebSocket ──┐
                                  ▼
-                    Node + ws server (optional, online only)
-                     ├─ index.ts        process, HTTP health/metrics, dispatch, broadcast, timers
-                     ├─ rooms.ts        RoomManager — the authoritative room/match aggregate
-                     ├─ matchmaking.ts  casual FIFO queue
-                     ├─ connections.ts  socket registry + rate limits
-                     └─ imports src/rules + src/net/protocol   ← same legality, same wire types
+                    Rust axum/tokio server (`server/`, optional, online only)
+                     ├─ main.rs         process, HTTP /health & /metrics, WS upgrade, timers
+                     ├─ app.rs          ServerApp — protocol dispatch, broadcasts, rate coordination
+                     ├─ rooms.rs        RoomManager — authoritative room/match aggregate
+                     ├─ matchmaking.rs  casual FIFO queue + CSPRNG v4 UUID generator
+                     ├─ connections.rs  socket registry, rate-limit windows, proxy-aware IP
+                     └─ rules.rs + protocol.rs  ← locked to src/rules + src/net/protocol by tests/rules-rust-parity.test.ts
 ```
 
 Actors: the local player (pointer/keyboard/touch), the AI (in-process, seeded),
@@ -739,7 +743,7 @@ suites (through `window.__MEXE__`, never through internals).
 | AI choice | `src/ai` behind `AiPlayer.decide` | scene only schedules and presents it |
 | what an AI seat may know | `observeForAi` (`src/ai/observation.ts`) | no engine reads authoritative state — the type forbids it |
 | how legal AI moves compare | `src/ai/evaluate.ts` | personality/difficulty choose policy and tier, never the features |
-| online match state, `rev`, deal seed, turn timer, room membership, host, ready, reconnect seat | the server's `RoomManager` | clients render the per-seat view they are given |
+| online match state, `rev`, live CSPRNG deal, turn timer, room membership, host, ready, reconnect seat | the server's `RoomManager` | clients render the per-seat view they are given |
 | hidden information | `buildView` redaction (`src/net/protocol.ts`) | no client path may reconstruct an opponent hand |
 | settings, progress, cosmetics | `src/core/settings` over `persistence` | no scene-local copies |
 | layout, sizing, orientation | `src/ui/viewport` + `src/ui/regions` + `src/table` | scenes consume, never re-derive |
@@ -791,10 +795,10 @@ contract as the client — that shared edge is the point, not an accident.
 | `rules`/`mexe-mode`/`game-state`/`table` → `Math.random`, `Date.now`, `performance.now` | a seed must replay exactly | enforced (`tests/boundaries.test.ts`) |
 | anything outside `scenes`/`ui`/`assets`/`audio`/`main.ts` → `phaser` | keeps the domain portable | enforced (`tests/boundaries.test.ts`) |
 | `server/` → client presentation / browser / Node dependencies | the server stays a pure Rust crate locked to `src/rules` + `src/net/protocol` by differential parity | enforced (`tests/boundaries.test.ts` + `tests/rules-rust-parity.test.ts`) |
-| presentation → a second legality implementation | one `analyzeMeld`, one `canConfirmTurn` | convention (ARCH-019) |
+| presentation → a second legality implementation | one `analyzeMeld`, one `canConfirmTurn` | enforced (`tests/boundaries.test.ts`) |
 | `src/ai` → opponent hand identities | AI must not see what a player cannot | **type system** — `AiObservation` is branded, so only `observeForAi` can produce what `decide` accepts (§AI, above); plus the redaction tests in `tests/ai.test.ts` and `tests/property/ai.property.test.ts` |
-| `src/core/*` → `ui`, `cosmetics`, `ai`, `verification` | makes the platform layer unusable without presentation | **violated today** — ARCH-009/ARCH-011, Phase 3/4 |
-| `src/game-state` → the global bus | announcement, not turn application — the shareable half lives in `src/rules`, the transition in the pure `applyGameAction` | **narrowed to notification only** — ARCH-004; the control-flow half closed with ARCH-006 |
+| `src/core/*` → `ui`, `cosmetics`, `ai`, `verification` | makes the platform layer unusable without presentation | enforced (`tests/boundaries.test.ts`; remaining documented exception: `persistence` → `aiDifficulty`/`cosmetics` value enums) |
+| `src/game-state` → the global bus | announcement, not turn application — the shareable half lives in `src/rules`, the transition in the pure `applyGameAction` | enforced (`tests/boundaries.test.ts` forbids bus imports in `src/game-state`) |
 
 New violations belong in the [ARCHITECTURE_AUDIT.md](ARCHITECTURE_AUDIT.md)
 register as an `ARCH-xxx` finding with a phase, not in a second list.
@@ -845,7 +849,7 @@ Effects are worth separating by *kind* when deciding where one belongs:
 
 | Kind | Examples | Where it may live |
 |---|---|---|
-| gameplay | the deal, shuffles, AI tie-breaks | the state's seeded rng only |
+| gameplay | local deal and shuffles | the state's seeded rng (live online deals use OS CSPRNG) |
 | application | turn clock, reconnect schedule, rate-limit windows, persistence writes | `game-state`/`server/*` application modules and their platform adapters |
 | platform | storage, sockets, service worker, wall clock, haptics | `src/core/*`, `src/net/client.ts`, `server/src/main.rs` |
 | presentation | Phaser, DOM, audio, animation timers, sfx detune | `src/scenes`, `src/ui`, `src/audio`, `src/main.ts` |
@@ -875,10 +879,8 @@ is a trial count, so no clock reaches move selection either.
 
 **Non-browser reuse.** `rules`, `mexe-mode`, `game-state` (including
 `replay.ts`), `net/protocol`, `net/viewToState`, `table` and the AI engine run
-under plain Node today — `scripts/replay.ts` and the server are the proof. The
-remaining blockers for reusing the *application* layer are ARCH-009's upward
-imports out of `core` (settings→`ui/helpers`, persistence→`cosmetics`/`ai`),
-not the platform seams.
+under plain Node today — `scripts/replay.ts` and `scripts/simulate.ts` are the
+proof, and `tests/boundaries.test.ts` blocks new upward imports out of `src/core`.
 
 ## Enforcement status
 
@@ -970,7 +972,7 @@ here is a generic state-machine framework, and none of it should become one.
 | A new asset | `public/assets/` + `src/assets/manifest.ts` + ASSETS.md | hardcoded paths |
 | A setting | `src/core/settings.ts` (+ the settings panel) | scene-local state |
 | A server error code | `SERVER_ERROR_CODES` in `src/net/protocol.ts` + copy in both locales | a free-form `message` the client parses |
-| A server tuning knob | `server/src/config.rs` `load_config_from` + the OPERATIONS.md table | `std::env` read from an arbitrary module |
+| A server tuning knob | `server/src/config.rs` `load_config` + the OPERATIONS.md table | `std::env` read from an arbitrary module |
 | Something to persist | its own small store next to its owner, with validation on read | a new key written from a scene |
 
 Principles worth keeping:

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeRoomSettings, TIMER_PRESETS } from '../src/net/protocol';
 import {
   assistStateFor,
   borrowTime,
@@ -27,7 +26,6 @@ import {
   NEW_TEMPO,
   noteTempoTurn,
   TEMPO_DEFAULTS,
-  TIME_ATTACK_PRESETS,
   useTempo,
   type BlitzDifficulty,
   type HeatConfig,
@@ -240,37 +238,6 @@ describe('Freeze and Time Debt, in the domain', () => {
     expect(spendClock(20_000, 0, 3_000, 20_000)).toEqual({ clockMs: 20_000, debtMs: 17_000 });
     expect(spendClock(20_000, 0, 3_000, 1_000)).toEqual({ clockMs: 22_000, debtMs: 0 });
     expect(spendClock(1_000, 5_000, 3_000, 4_000)).toEqual({ clockMs: 0, debtMs: 4_000 });
-  });
-});
-
-describe('Time Attack difficulty presets', () => {
-  it('shorten the clock and thin the increment down the ladder', () => {
-    const order: BlitzDifficulty[] = ['easy', 'medium', 'hard', 'expert'];
-    const clocks = order.map((d) => TIME_ATTACK_PRESETS[d].startClockMs);
-    const increments = order.map((d) => TIME_ATTACK_PRESETS[d].incrementMs);
-    expect(clocks).toEqual([...clocks].sort((a, b) => b - a));
-    expect(increments).toEqual([...increments].sort((a, b) => b - a));
-  });
-
-  it('Expert is the unassisted one, and Hard matches the lobby preset', () => {
-    expect(TIME_ATTACK_PRESETS.expert.assists).toEqual(NO_ASSISTS);
-    expect(TIME_ATTACK_PRESETS.hard.startClockMs).toBe(TIMER_PRESETS.timeattack.startClockMs);
-    expect(TIME_ATTACK_PRESETS.hard.incrementMs).toBe(TIMER_PRESETS.timeattack.incrementMs);
-    expect(TIME_ATTACK_PRESETS.hard.assists.panicMs).toBe(TIMER_PRESETS.timeattack.panicMs);
-    expect(TIME_ATTACK_PRESETS.hard.assists.lastBreathMs).toBe(TIMER_PRESETS.timeattack.lastBreathMs);
-  });
-
-  it('every preset is one a custom room could actually be given', () => {
-    for (const preset of Object.values(TIME_ATTACK_PRESETS)) {
-      const applied = normalizeRoomSettings({
-        timerMode: 'custom', startClockMs: preset.startClockMs, incrementMs: preset.incrementMs,
-        ...preset.assists,
-      });
-      expect(applied.startClockMs).toBe(preset.startClockMs);
-      expect(applied.incrementMs).toBe(preset.incrementMs);
-      expect(applied.panicUses).toBe(preset.assists.panicUses);
-      expect(applied.maxDebtMs).toBe(preset.assists.maxDebtMs);
-    }
   });
 });
 

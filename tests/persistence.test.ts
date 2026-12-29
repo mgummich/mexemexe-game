@@ -1,20 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { clearSave, DEFAULT_COSMETICS, DEFAULT_PROGRESS, DEFAULT_SETTINGS, loadSave, OLD_SETTINGS_KEY, parseSave, SAVE_KEY, storeSave, systemSettings, type Save } from '../src/core/persistence';
-
-/** Minimal in-memory Storage stand-in — avoids pulling jsdom into the node test env. */
-function memoryStorage(initial: Record<string, string> = {}): Storage {
-  const data = new Map(Object.entries(initial));
-  return {
-    getItem: (k: string) => (data.has(k) ? data.get(k)! : null),
-    setItem: (k: string, v: string) => void data.set(k, v),
-    removeItem: (k: string) => void data.delete(k),
-    clear: () => data.clear(),
-    key: () => null,
-    get length() {
-      return data.size;
-    },
-  } as Storage;
-}
+import { memoryStorage } from './helpers/dom';
 
 describe('parseSave', () => {
   it('defaults on null', () => {

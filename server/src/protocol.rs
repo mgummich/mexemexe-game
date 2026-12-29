@@ -13,7 +13,6 @@ pub const PROTOCOL_VERSION: u32 = 12;
 pub const ROOM_CODE_LENGTH: usize = 5;
 pub const MAX_SEATS: usize = 4;
 pub const MAX_NAME_LENGTH: usize = 12;
-pub const MIN_NAME_LENGTH: usize = 2;
 pub const REACTION_COOLDOWN_MS: i64 = 3_000;
 pub const MAX_ROOM_LISTINGS: usize = 20;
 pub const MAX_MATCH_HISTORY: usize = 10;

@@ -101,15 +101,6 @@ export interface GameRegions {
 }
 
 /**
- * Landscape button boxes grow a little on a touch screen; the cluster has the slack for it.
- *
- * The grid is authored at 480 wide. A wider world (phones in landscape are 19.5:9, see
- * `landscapeWidth` in viewport.ts) is treated as "the same layout with more table": `dx` is the
- * extra width, right-anchored furniture (the action cluster, gear, zoom, tutorial panel) slides
- * right by all of it, the table and the hand grow into it, and centred text follows the new
- * centre. dx is 0 at 480, so the desktop grid is untouched.
- */
-/**
  * The landscape reason line, laid out across the strip between the table bottom (188) and the
  * hand zone (216) instead of inside the right-hand column. Used whenever that column is spoken
  * for: on touch (gear/zoom/reset/mexeToggle fill it) and in tutorial mode (the step panel fills

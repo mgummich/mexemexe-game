@@ -1,5 +1,4 @@
-//! Constructible protocol dispatcher, broadcaster, rate-limit coordinator, and tick runner
-//! matching `server/app.ts` (ARCH-013).
+//! Constructible protocol dispatcher, broadcaster, rate-limit coordinator, and tick runner (ARCH-013).
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -11,9 +10,10 @@ use serde_json::json;
 
 use crate::config::Config;
 use crate::connections::{
-    attach_socket, close_room_sockets, detach_socket, evict_seat, hit_flood, hit_join_limit,
-    hit_list_limit, hit_queue_limit, hit_resync_limit, hit_room_create_limit, move_socket,
-    new_conn_state, origin_allowed, prune_counters, reap_dead_sockets, ConnState, Counter, Sock,
+    address_window_spent, attach_socket, close_room_sockets, detach_socket, evict_seat,
+    hit_address_window, hit_flood, hit_join_limit, hit_list_limit, hit_queue_limit,
+    hit_resync_limit, move_socket, new_conn_state, origin_allowed, prune_counters,
+    reap_dead_sockets, ConnState, Counter, Sock,
 };
 use crate::log::{error_fields, Logger};
 use crate::matchmaking::{MatchQueue, QueueEntry};
@@ -23,7 +23,6 @@ use crate::protocol::{
     DEFAULT_QUEUE_TARGET, DEFAULT_ROOM_SETTINGS, DEFAULT_ROOM_VISIBILITY, MAX_SEATS,
     PROTOCOL_VERSION,
 };
-use crate::replay::Replay;
 use crate::rooms::{system_now_ms, RoomManager, RoomManagerDeps, TurnOutcome};
 use crate::rules::{RulesError, RulesErrorCode};
 
@@ -37,7 +36,10 @@ const QUEUE_MAX: usize = 10;
 const FLOOD_WINDOW_MS: i64 = 1_000;
 const FLOOD_MAX: usize = 30;
 const JOIN_FAIL_MAX: usize = 10;
-const MAX_CRASH_REPLAYS: usize = 8;
+/// Per address, so reconnecting buys no fresh guesses. Above the per-socket ceiling because a
+/// household or a school shares one address.
+const JOIN_FAIL_ADDRESS_MAX: usize = 30;
+const JOIN_FAIL_WINDOW_MS: i64 = 60_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -81,9 +83,9 @@ pub struct ServerApp<S: Sock> {
     conn_order: Vec<S>,
     connections_by_ip: HashMap<String, usize>,
     room_creates_by_ip: HashMap<String, Counter>,
+    failed_joins_by_ip: HashMap<String, Counter>,
     sockets: HashMap<String, HashMap<usize, S>>,
     alive: HashSet<S>,
-    crash_replays: Vec<Replay>,
 }
 
 impl<S: Sock> ServerApp<S> {
@@ -119,23 +121,14 @@ impl<S: Sock> ServerApp<S> {
             conn_order: Vec::new(),
             connections_by_ip: HashMap::new(),
             room_creates_by_ip: HashMap::new(),
+            failed_joins_by_ip: HashMap::new(),
             sockets: HashMap::new(),
             alive: HashSet::new(),
-            crash_replays: Vec::new(),
         }
     }
 
     fn now(&self) -> i64 {
         (self.now)()
-    }
-
-    fn remember_crash_replay(&mut self, replay: Option<Replay>) {
-        let Some(replay) = replay else { return };
-        self.crash_replays.push(replay);
-        if self.crash_replays.len() > MAX_CRASH_REPLAYS {
-            let excess = self.crash_replays.len() - MAX_CRASH_REPLAYS;
-            self.crash_replays.drain(0..excess);
-        }
     }
 
     fn send(&self, ws: &S, msg: &ServerMessage) {
@@ -294,12 +287,59 @@ impl<S: Sock> ServerApp<S> {
             v: PROTOCOL_VERSION,
             status,
             target: entry.map_or(DEFAULT_QUEUE_TARGET, |e| e.target),
-            token: (status == QueueStatus::Queued)
-                .then(|| entry.map(|e| e.token.clone()))
-                .flatten(),
+            token: entry
+                .filter(|_| status == QueueStatus::Queued)
+                .map(|e| e.token.clone()),
             players,
             req_id,
         }
+    }
+
+    fn require_room(&self, ws: &S, req_id: &str) -> Option<(String, usize)> {
+        let Some(pair) = self.connections.get(ws).and_then(|c| c.code.clone().zip(c.seat)) else {
+            self.send_error(
+                ws,
+                ServerErrorCode::NoRoom,
+                "not in a room",
+                Some(req_id.to_owned()),
+            );
+            return None;
+        };
+        Some(pair)
+    }
+
+    fn finish_turn_action(&mut self, ws: &S, code: &str, req_id: String, outcome: TurnOutcome) {
+        match outcome {
+            TurnOutcome::Rejected { reasons } => {
+                self.send(
+                    ws,
+                    &ServerMessage::ProposalRejected {
+                        v: PROTOCOL_VERSION,
+                        req_id,
+                        reasons,
+                    },
+                );
+            }
+            TurnOutcome::Accepted { game_over } => {
+                self.broadcast_state_sync(code);
+                if game_over {
+                    self.broadcast_game_over(code);
+                    self.recycle_finished_room(code);
+                }
+            }
+        }
+    }
+
+    fn report_room_crash(&mut self, code: &str, error_type: &str, error_message: Option<&str>) {
+        self.log.error(
+            "room_crashed",
+            Some(error_fields(error_type, error_message, self.config.mode)),
+        );
+        self.close_room(code, "internal error, match ended");
+    }
+
+    fn uptime_sec(&self) -> u64 {
+        ((self.now() - self.started_at).max(0) / 1000) as u64
     }
 
     fn release_queue_socket(&mut self, ws: &S) {
@@ -365,14 +405,12 @@ impl<S: Sock> ServerApp<S> {
                     self.rooms.disconnect(&created.code, seat);
                     continue;
                 };
-                let now = self.now();
-                if let Some(state) = self.connections.get_mut(&sock) {
-                    state.queue_token = None;
-                    move_socket(&mut self.sockets, state, &created.code, seat, sock.clone());
-                } else {
-                    let mut tmp = new_conn_state(now, "unknown");
-                    move_socket(&mut self.sockets, &mut tmp, &created.code, seat, sock.clone());
-                }
+                let Some(state) = self.connections.get_mut(&sock) else {
+                    self.rooms.disconnect(&created.code, seat);
+                    continue;
+                };
+                state.queue_token = None;
+                move_socket(&mut self.sockets, state, &created.code, seat, sock.clone());
                 self.send(
                     &sock,
                     &Self::queue_state(
@@ -401,19 +439,11 @@ impl<S: Sock> ServerApp<S> {
         let outcomes = self.rooms.advance_stalled_turns(only);
         for item in outcomes {
             if item.crashed {
-                let crash_replay = self.rooms.take_crash_replay(&item.code);
-                let replay_actions = crash_replay.as_ref().map_or(0, |r| r.actions.len());
-                self.remember_crash_replay(crash_replay);
-                let mut fields = error_fields(
+                self.report_room_crash(
+                    &item.code,
                     item.error_type.as_deref().unwrap_or("Error"),
                     item.error_message.as_deref(),
-                    self.config.mode,
                 );
-                if let Some(obj) = fields.as_object_mut() {
-                    obj.insert("replayActions".into(), json!(replay_actions));
-                }
-                self.log.error("room_crashed", Some(fields));
-                self.close_room(&item.code, "internal error, match ended");
                 continue;
             }
             if !item.closed {
@@ -476,7 +506,7 @@ impl<S: Sock> ServerApp<S> {
                     return Ok(());
                 }
                 let now = self.now();
-                if hit_room_create_limit(
+                if hit_address_window(
                     &mut self.room_creates_by_ip,
                     &ip,
                     now,
@@ -520,17 +550,36 @@ impl<S: Sock> ServerApp<S> {
             }
 
             ClientMessage::JoinRoom { req_id, code, name } => {
-                if self
-                    .connections
-                    .get(ws)
-                    .is_some_and(|c| c.code.is_some())
-                {
+                let (has_code, ip) = {
+                    let conn = self.connections.get(ws).expect("connected");
+                    (conn.code.is_some(), conn.ip.clone())
+                };
+                if has_code {
                     self.send_error(
                         ws,
                         ServerErrorCode::AlreadyInRoom,
                         "leave current room before joining another",
                         Some(req_id),
                     );
+                    return Ok(());
+                }
+                let now = self.now();
+                // Before the lookup: answering first would hand every new socket one more guess.
+                if address_window_spent(
+                    &self.failed_joins_by_ip,
+                    &ip,
+                    now,
+                    JOIN_FAIL_ADDRESS_MAX,
+                    JOIN_FAIL_WINDOW_MS,
+                ) {
+                    self.log.info("join_limit_exceeded", Some(json!({})));
+                    self.send_error(
+                        ws,
+                        ServerErrorCode::RateLimited,
+                        "too many failed joins from this source",
+                        Some(req_id),
+                    );
+                    ws.close_with(Some(1008), "too many failed joins");
                     return Ok(());
                 }
                 let joined = match self.rooms.join_room(&code, &name) {
@@ -543,6 +592,13 @@ impl<S: Sock> ServerApp<S> {
                             Some(req_id),
                         );
                         if err_code == ServerErrorCode::RoomNotFound {
+                            hit_address_window(
+                                &mut self.failed_joins_by_ip,
+                                &ip,
+                                now,
+                                JOIN_FAIL_ADDRESS_MAX,
+                                JOIN_FAIL_WINDOW_MS,
+                            );
                             let exceeded = self
                                 .connections
                                 .get_mut(ws)
@@ -567,10 +623,7 @@ impl<S: Sock> ServerApp<S> {
             }
 
             ClientMessage::LeaveRoom { .. } => {
-                let held = self
-                    .connections
-                    .get(ws)
-                    .and_then(|c| Some((c.code.clone()?, c.seat?)));
+                let held = self.connections.get(ws).and_then(|c| c.code.clone().zip(c.seat));
                 if let Some((code, seat)) = held {
                     detach_socket(&mut self.sockets, &code, seat, ws);
                     let closed = self.rooms.leave_room(&code, seat);
@@ -587,12 +640,7 @@ impl<S: Sock> ServerApp<S> {
             }
 
             ClientMessage::Ready { req_id, ready } => {
-                let Some((code, seat)) = self
-                    .connections
-                    .get(ws)
-                    .and_then(|c| Some((c.code.clone()?, c.seat?)))
-                else {
-                    self.send_error(ws, ServerErrorCode::NoRoom, "not in a room", Some(req_id));
+                let Some((code, seat)) = self.require_room(ws, &req_id) else {
                     return Ok(());
                 };
                 if let Err(err_code) = self.rooms.set_ready(&code, seat, ready) {
@@ -603,12 +651,7 @@ impl<S: Sock> ServerApp<S> {
             }
 
             ClientMessage::SetRoomSettings { req_id, settings } => {
-                let Some((code, seat)) = self
-                    .connections
-                    .get(ws)
-                    .and_then(|c| Some((c.code.clone()?, c.seat?)))
-                else {
-                    self.send_error(ws, ServerErrorCode::NoRoom, "not in a room", Some(req_id));
+                let Some((code, seat)) = self.require_room(ws, &req_id) else {
                     return Ok(());
                 };
                 if let Err(err_code) = self.rooms.set_room_settings(&code, seat, settings) {
@@ -624,12 +667,7 @@ impl<S: Sock> ServerApp<S> {
             }
 
             ClientMessage::SetRoomVisibility { req_id, visibility } => {
-                let Some((code, seat)) = self
-                    .connections
-                    .get(ws)
-                    .and_then(|c| Some((c.code.clone()?, c.seat?)))
-                else {
-                    self.send_error(ws, ServerErrorCode::NoRoom, "not in a room", Some(req_id));
+                let Some((code, seat)) = self.require_room(ws, &req_id) else {
                     return Ok(());
                 };
                 if let Err(err_code) = self.rooms.set_visibility(&code, seat, visibility) {
@@ -721,7 +759,7 @@ impl<S: Sock> ServerApp<S> {
                     }
                     self.release_queue_socket(ws);
                 }
-                if hit_room_create_limit(
+                if hit_address_window(
                     &mut self.room_creates_by_ip,
                     &ip,
                     now,
@@ -795,54 +833,34 @@ impl<S: Sock> ServerApp<S> {
             }
 
             ClientMessage::MexeStarted { req_id } => {
-                let Some((code, seat)) = self
-                    .connections
-                    .get(ws)
-                    .and_then(|c| Some((c.code.clone()?, c.seat?)))
-                else {
-                    self.send_error(ws, ServerErrorCode::NoRoom, "not in a room", Some(req_id));
+                let Some((code, seat)) = self.require_room(ws, &req_id) else {
                     return Ok(());
                 };
-                if self.rooms.claim_mexe_bonus(&code, seat).0 {
+                if self.rooms.claim_mexe_bonus(&code, seat) {
                     self.broadcast_state_sync(&code);
                 }
             }
 
             ClientMessage::UsePanic { req_id } => {
-                let Some((code, seat)) = self
-                    .connections
-                    .get(ws)
-                    .and_then(|c| Some((c.code.clone()?, c.seat?)))
-                else {
-                    self.send_error(ws, ServerErrorCode::NoRoom, "not in a room", Some(req_id));
+                let Some((code, seat)) = self.require_room(ws, &req_id) else {
                     return Ok(());
                 };
-                if self.rooms.use_panic_button(&code, seat).0 {
+                if self.rooms.use_panic_button(&code, seat) {
                     self.broadcast_state_sync(&code);
                 }
             }
 
             ClientMessage::UseFreeze { req_id } => {
-                let Some((code, seat)) = self
-                    .connections
-                    .get(ws)
-                    .and_then(|c| Some((c.code.clone()?, c.seat?)))
-                else {
-                    self.send_error(ws, ServerErrorCode::NoRoom, "not in a room", Some(req_id));
+                let Some((code, seat)) = self.require_room(ws, &req_id) else {
                     return Ok(());
                 };
-                if self.rooms.use_freeze_button(&code, seat).0 {
+                if self.rooms.use_freeze_button(&code, seat) {
                     self.broadcast_state_sync(&code);
                 }
             }
 
             ClientMessage::StartGame { req_id } => {
-                let Some((code, seat)) = self
-                    .connections
-                    .get(ws)
-                    .and_then(|c| Some((c.code.clone()?, c.seat?)))
-                else {
-                    self.send_error(ws, ServerErrorCode::NoRoom, "not in a room", Some(req_id));
+                let Some((code, seat)) = self.require_room(ws, &req_id) else {
                     return Ok(());
                 };
                 if let Err(err_code) = self.rooms.start_game(&code, seat) {
@@ -869,63 +887,19 @@ impl<S: Sock> ServerApp<S> {
             }
 
             ClientMessage::SubmitTurn { req_id, rev, melds } => {
-                let Some((code, seat)) = self
-                    .connections
-                    .get(ws)
-                    .and_then(|c| Some((c.code.clone()?, c.seat?)))
-                else {
-                    self.send_error(ws, ServerErrorCode::NoRoom, "not in a room", Some(req_id));
+                let Some((code, seat)) = self.require_room(ws, &req_id) else {
                     return Ok(());
                 };
-                match self.rooms.submit_turn(&code, seat, rev, &melds)? {
-                    TurnOutcome::Rejected { reasons } => {
-                        self.send(
-                            ws,
-                            &ServerMessage::ProposalRejected {
-                                v: PROTOCOL_VERSION,
-                                req_id,
-                                reasons,
-                            },
-                        );
-                    }
-                    TurnOutcome::Accepted { game_over } => {
-                        self.broadcast_state_sync(&code);
-                        if game_over {
-                            self.broadcast_game_over(&code);
-                            self.recycle_finished_room(&code);
-                        }
-                    }
-                }
+                let outcome = self.rooms.submit_turn(&code, seat, rev, &melds)?;
+                self.finish_turn_action(ws, &code, req_id, outcome);
             }
 
             ClientMessage::DrawEndTurn { req_id, rev } => {
-                let Some((code, seat)) = self
-                    .connections
-                    .get(ws)
-                    .and_then(|c| Some((c.code.clone()?, c.seat?)))
-                else {
-                    self.send_error(ws, ServerErrorCode::NoRoom, "not in a room", Some(req_id));
+                let Some((code, seat)) = self.require_room(ws, &req_id) else {
                     return Ok(());
                 };
-                match self.rooms.draw_end_turn(&code, seat, rev)? {
-                    TurnOutcome::Rejected { reasons } => {
-                        self.send(
-                            ws,
-                            &ServerMessage::ProposalRejected {
-                                v: PROTOCOL_VERSION,
-                                req_id,
-                                reasons,
-                            },
-                        );
-                    }
-                    TurnOutcome::Accepted { game_over } => {
-                        self.broadcast_state_sync(&code);
-                        if game_over {
-                            self.broadcast_game_over(&code);
-                            self.recycle_finished_room(&code);
-                        }
-                    }
-                }
+                let outcome = self.rooms.draw_end_turn(&code, seat, rev)?;
+                self.finish_turn_action(ws, &code, req_id, outcome);
             }
 
             ClientMessage::Reconnect { req_id, token } => {
@@ -1108,15 +1082,10 @@ impl<S: Sock> ServerApp<S> {
             }
 
             ClientMessage::Reaction { req_id, reaction } => {
-                let Some((code, seat)) = self
-                    .connections
-                    .get(ws)
-                    .and_then(|c| Some((c.code.clone()?, c.seat?)))
-                else {
-                    self.send_error(ws, ServerErrorCode::NoRoom, "not in a room", Some(req_id));
+                let Some((code, seat)) = self.require_room(ws, &req_id) else {
                     return Ok(());
                 };
-                if !self.rooms.claim_reaction(&code, seat, Some(reaction)) {
+                if !self.rooms.claim_reaction(&code, seat, reaction) {
                     return Ok(());
                 }
                 for (_, sock) in self.room_sockets_ordered(&code) {
@@ -1238,19 +1207,8 @@ impl<S: Sock> ServerApp<S> {
                 let held_code = self.connections.get(ws).and_then(|c| c.code.clone());
                 if rules_err.code == RulesErrorCode::CorruptState {
                     if let Some(code) = held_code {
-                        let replay = self.rooms.crash_room(&code);
-                        let actions = replay.as_ref().map_or(0, |r| r.actions.len());
-                        self.remember_crash_replay(replay);
-                        let mut fields = error_fields(
-                            "RulesError",
-                            Some(&rules_err.message),
-                            self.config.mode,
-                        );
-                        if let Some(obj) = fields.as_object_mut() {
-                            obj.insert("replayActions".into(), json!(actions));
-                        }
-                        self.log.error("room_crashed", Some(fields));
-                        self.close_room(&code, "internal error, match ended");
+                        self.rooms.crash_room(&code);
+                        self.report_room_crash(&code, "RulesError", Some(&rules_err.message));
                         return;
                     }
                 }
@@ -1333,6 +1291,7 @@ impl<S: Sock> ServerApp<S> {
         }
         self.attempt_matches();
         prune_counters(&mut self.room_creates_by_ip, now, ROOM_CREATE_WINDOW_MS);
+        prune_counters(&mut self.failed_joins_by_ip, now, JOIN_FAIL_WINDOW_MS);
     }
 
     pub fn heartbeat(&mut self) {
@@ -1358,14 +1317,10 @@ impl<S: Sock> ServerApp<S> {
         }
     }
 
-    pub fn recent_crash_replays(&self) -> &[Replay] {
-        &self.crash_replays
-    }
-
     pub fn health_snapshot(&self) -> HealthSnapshot {
         HealthSnapshot {
             ok: true,
-            uptime_sec: ((self.now() - self.started_at).max(0) / 1000) as u64,
+            uptime_sec: self.uptime_sec(),
             rooms: self.rooms.room_count(),
             connections: self.connections.len(),
             queued: self.queue.size(),
@@ -1381,7 +1336,7 @@ impl<S: Sock> ServerApp<S> {
                 queued: self.queue.size(),
                 max_connections: self.config.max_connections,
                 max_rooms: self.config.max_rooms,
-                uptime_sec: ((self.now() - self.started_at).max(0) / 1000) as u64,
+                uptime_sec: self.uptime_sec(),
                 heap_used_bytes,
                 resident_bytes,
             },

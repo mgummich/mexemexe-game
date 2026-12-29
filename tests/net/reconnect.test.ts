@@ -406,7 +406,9 @@ describe('session upkeep', () => {
     client.connect();
     opened[0]!.accept();
     opened[0]!.deliver(JOINED);
-    vi.advanceTimersByTime(40_000);
+    vi.advanceTimersByTime(20_000);
+    opened[0]!.deliver({ v: PROTOCOL_VERSION, type: 'pong' });
+    vi.advanceTimersByTime(20_000);
     expect(opened[0]!.sent.filter((m) => (JSON.parse(m) as { type: string }).type === 'ping')).toHaveLength(2);
     opened[0]!.fail();
     vi.advanceTimersByTime(60_000);
@@ -424,4 +426,63 @@ describe('session upkeep', () => {
     opened[0]!.deliver({ ...state, status });
     expect(store.has(TOKEN_KEY)).toBe(false);
   });
+});
+
+describe('a network that dies without closing the socket', () => {
+  const PING_MS = 20_000;
+  const pings = (socket: FakeSocket) => socket.sent.filter((raw) => raw.includes('"type":"ping"')).length;
+
+  function liveClient() {
+    const client = new NetClient();
+    client.connect();
+    const socket = opened[0]!;
+    socket.accept();
+    socket.deliver(JOINED);
+    return { client, socket };
+  }
+
+  it('drops the socket and reconnects when a ping goes unanswered', () => {
+    const { client, socket } = liveClient();
+    // A real dead socket sits in CLOSING until TCP gives up, so close() reports nothing.
+    socket.close = () => {};
+    vi.advanceTimersByTime(PING_MS);
+    expect(pings(socket)).toBe(1);
+    expect(client.getStatus()).toBe('open');
+
+    vi.advanceTimersByTime(PING_MS);
+    expect(client.getStatus()).toBe('reconnecting');
+    vi.advanceTimersByTime(1_000);
+    expect(opened).toHaveLength(2);
+    opened[1]!.accept();
+    expect(opened[1]!.sent[0]).toContain('"type":"reconnect"');
+
+    // The abandoned socket finally closing must not disturb its replacement.
+    socket.fail();
+    expect(client.getStatus()).toBe('open');
+  });
+
+  it('keeps a quiet but answering connection', () => {
+    const { client, socket } = liveClient();
+    for (let i = 0; i < 5; i++) {
+      vi.advanceTimersByTime(PING_MS);
+      socket.deliver({ v: PROTOCOL_VERSION, type: 'pong' });
+    }
+    expect(pings(socket)).toBe(5);
+    expect(client.getStatus()).toBe('open');
+    expect(opened).toHaveLength(1);
+  });
+});
+
+it('a seat taken after a refused session gets the full reconnect schedule', () => {
+  const client = droppedClient();
+  runNextAttempt();
+  const socket = opened.at(-1)!;
+  socket.accept();
+  socket.deliver({ v: PROTOCOL_VERSION, type: 'error', code: 'invalid_token', message: 'gone' });
+  expect(client.hasSession()).toBe(false);
+  client.joinRoom('ABCDE', 'Ana');
+  socket.deliver(JOINED);
+  expect(client.hasSession()).toBe(true);
+  socket.fail();
+  expect(client.getStatus()).toBe('reconnecting');
 });

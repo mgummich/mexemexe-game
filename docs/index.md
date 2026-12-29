@@ -51,6 +51,7 @@ The authoritative ruleset, with worked examples, is [Game rules](GAME_RULES.md).
 | [Threat model](THREAT_MODEL.md) | Assets, trust boundaries, prioritized threats |
 | [Decisions](DECISIONS.md) | Durable decisions, their reasoning, and what was rejected |
 | [Architecture](ARCHITECTURE.md) | Module map, data flow, boundaries, where new code goes |
+| [Architecture audit](ARCHITECTURE_AUDIT.md) | Risk register and audit evidence |
 | [Invariants & scenarios](INVARIANTS.md) | What must always hold, and the scenarios that prove it |
 | [Contributing](CONTRIBUTING.md) | Branches, commits, review expectations |
 
@@ -75,5 +76,5 @@ The authoritative ruleset, with worked examples, is [Game rules](GAME_RULES.md).
 
 Playable and released — see the [changelog](CHANGELOG.md) for the current
 version. Local play against AI opponents, the tutorial, cosmetics and offline
-play are finished. **Online rooms are alpha**, labelled `ONLINE (ALPHA)` in the
-game, with the limitations listed in [Multiplayer](MULTIPLAYER.md).
+play are finished. **Online rooms are alpha** (`SALA ONLINE` / `ONLINE ROOM` + `ALPHA` in the
+game), with the limitations listed in [Multiplayer](MULTIPLAYER.md).

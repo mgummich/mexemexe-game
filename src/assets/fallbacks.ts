@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { SUITS, type Suit } from '../rules/types';
+import type { Suit } from '../rules/types';
 
 /**
  * Procedural fallback textures, used only when a PixelLab asset fails to load.
@@ -163,5 +163,3 @@ function makeGeneric(scene: Phaser.Scene, key: string, w: number, h: number): vo
   ctx.strokeRect(0.5, 0.5, w - 1, h - 1);
   refresh(scene, key);
 }
-
-export { SUITS };

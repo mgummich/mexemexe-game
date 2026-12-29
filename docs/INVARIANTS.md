@@ -111,7 +111,7 @@ only — the regression risk during Phase 3/4 extraction).
 
 | ID | Invariant | Enforced by | Scenarios |
 |---|---|---|---|
-| INV-U1 | The UI never decides legality. It asks `src/rules` and renders the answer, including the reason codes on a blocked FEITO. | convention + structure (one `analyzeMeld`) | SCN-03, SCN-10 |
+| INV-U1 | The UI never decides legality. It asks `src/rules` and renders the answer, including the reason codes on a blocked FEITO. | test — `tests/boundaries.test.ts` (single legality declaration in `src/rules`) | SCN-03, SCN-10 |
 | INV-U2 | Rendering never mutates canonical game state. Layout, snapping and zoom are pure functions over it. | test — `tests/boundaries.test.ts` (layout maths stay effect-free), `tests/layout.test.ts` et al | SCN-12 |
 | INV-U3 | No render or debug path can leak hidden information online. `window.__MEXE__.state()` returns the local state, which online *is* the redacted per-seat view. | test — `e2e-multiplayer` hand-privacy probe reads the debug API | SCN-23 |
 
@@ -220,7 +220,7 @@ defect today.
 | Invariant | Gap | Note |
 |---|---|---|
 | INV-S2 | Partly guarded | Committed `GameState` is readonly by type since Wave 2A (ARCH-005 resolved); ownership of everything else — scene fields, lobby mirror, connection state — is still convention. |
-| INV-L1, INV-L2 | SCN-29 is only covered end-to-end | Scene teardown has no unit-level proof; it becomes testable when orchestration leaves `GameScene` (ARCH-001). |
-| INV-U1 | Convention only | "No legality in the UI" holds because exactly one `analyzeMeld` exists, not because anything forbids a second. |
+| INV-L1, INV-L2 | SCN-29 is covered by application + E2E suites | `LocalMatch.dispose()` (ARCH-001 resolved) detaches store subscriptions in `tests/match.test.ts`; full Phaser scene teardown is covered in `e2e` (`second-match`). |
+| INV-U1 | Guarded structurally | `tests/boundaries.test.ts` forbids legality declarations outside `src/rules` (and `server/src/rules.rs` mirrors `src/rules` under `tests/rules-rust-parity.test.ts`). |
 | INV-R4 | Convention only | The cosmetic `Math.random` in `GameScene.reactToPlayerMexe` (ARCH-017) means a fixed seed does not replay an identical screen. |
-| INV-D1, INV-D3 | Convention only | Doc drift is caught by review; ARCH-020 is the last instance found. |
+| INV-D1, INV-D3 | Partly guarded | `tests/docs-drift.test.ts` guards scripts, backticked paths, version constants and canonical doc links; prose staleness remains human-reviewed. |

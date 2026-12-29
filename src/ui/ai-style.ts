@@ -24,3 +24,10 @@ export const PERSONALITY_STYLE: Record<
 /** Presentation-only multiplier on an AI's pre-move "thinking" pause. Never touches the search
  * budget: a faster pace shows the same decision sooner, it does not make the AI weaker. */
 export const AI_SPEED_SCALE: Record<AiSpeed, number> = { instant: 0, fast: 0.5, normal: 1, slow: 1.8 };
+
+export const AI_LINEUP: readonly { name: string; personality: Personality }[] = [
+  { name: 'Dona Cida', personality: 'cida' },
+  { name: 'Juninho', personality: 'juninho' },
+  { name: 'Bia', personality: 'bia' },
+  { name: 'Seu Zé', personality: 'ze' },
+];

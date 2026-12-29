@@ -16,7 +16,7 @@ no change to untimed MexeMexe.
 | Online per-turn clock | `server/src/rooms.rs` (`turn_started_at`, `turn_budget_ms`, `start_turn_clock`, `ms_left`) | yes — this is the authority model to extend |
 | Turn budget config | `RoomSettings` + `TIMER_PRESETS` (`src/net/protocol.ts`), bounds in `CUSTOM_BOUNDS` | yes — Speed rulesets extend this shape |
 | Deadline on the wire | `PlayerView.turnMsLeft` (remaining ms, not an absolute timestamp) | yes |
-| Client projection | `GameScene.turnDeadlineAt` + `turnClockReadout` (`src/ui/turn-clock.ts`, pure) | yes |
+| Client projection | `MatchClock` (`src/game-state/match-clock.ts`) + `turnClockReadout` (`src/ui/turn-clock.ts`, pure) | yes |
 | Timeout outcome | server tick → `turn_timeout`, `missedTurnLimit` ends the match | yes |
 | Reconnect | `reconnectGraceMs`; reconnect resyncs from the server, nothing restored from disk | yes |
 | Rematch reset | fresh `matchId`, room recycled; local rematch is `new LocalMatch(...)` | yes |
@@ -209,8 +209,8 @@ switch.
   per turn. The used flag rides on the `TurnClock`, and `startTurn` replaces the clock wholesale,
   so it cannot chain into a turn that never ends.
 
-Tested in all four ON/OFF combinations. Online rulesets do not carry either yet — that is Phase 27
-(lobby and ruleset policy), where they need a wire field and server ownership.
+Tested in all four ON/OFF combinations. Online presets carry assist defaults in `RoomSettings`
+(with explicit `0` opt-outs honored by `normalizeRoomSettings`).
 
 ## Blitz difficulty presets (Phase 8)
 
@@ -230,7 +230,7 @@ settings panel's Game section, because at four seats the setup panel has exactly
 
 ## Time Attack (Phases 9–12)
 
-Server-owned, protocol v11. `RoomSettings` carries `startClockMs`/`incrementMs`, `GameView`
+Server-owned (introduced in protocol v11, extended in v12). `RoomSettings` carries `startClockMs`/`incrementMs`, `GameView`
 carries `clocksMs` and `panicLeft` per player index, and `server/src/timing.rs` holds the policy
 (which budget a turn gets, what a turn costs the seat that took it, what the room grants) so
 `RoomManager` keeps owning rooms rather than arithmetic.
@@ -253,7 +253,7 @@ carries `clocksMs` and `panicLeft` per player index, and `server/src/timing.rs` 
 
 Either assist can be switched off on any preset: `normalizeRoomSettings` accepts an explicit zero
 for panic or breath and ignores everything else a payload sends, so terms can be weakened and never
-strengthened. The lobby has no switch for it yet — that UI is Phase 27's.
+strengthened.
 
 ## Freeze, Time Debt and Time Attack presets (Phases 13–15)
 
@@ -269,10 +269,8 @@ answer, `startClockMs > 0`, whatever the preset is called.
   future increments up to `maxDebtMs`. The debt is explicit and public (`GameView.debtMs`), the
   clock never goes negative, and `spendClock` pays the debt out of the increment before the clock
   grows. Bounded, so a seat cannot borrow its way out twice.
-- **Presets** (`TIME_ATTACK_PRESETS`): Easy 120s/+5s with every power, Medium 90s/+4s, Hard
-  60s/+3s (the lobby preset exactly), Expert 45s/+2s with nothing. Each one is expressible through
-  the custom screen's own bounds, which is where a host picks a non-default difficulty until the
-  lobby ruleset UI lands in Phase 27.
+- **Preset**: one, the lobby's `TIMER_PRESETS.timeattack` (60s/+3s). The host sets any other terms on
+  the custom screen, within its bounds.
 
 The clock face carries all of it as text: `+Ns` a panic is available, `❄Ns` once it is spent and a
 freeze is not, `−Ns` for debt owed, and the rhythm pips. Never colour alone.
@@ -379,7 +377,7 @@ the day an AI plays Tempo, and speculative work before that.
 
 ## Balancing and evidence (Phase 30)
 
-Every tunable number lives in `src/game-state/timing.ts` — the Blitz and Time Attack preset tables,
+Every tunable number lives in `src/game-state/timing.ts` — the Blitz preset table,
 `TEMPO_DEFAULTS`, `TEMPO_HEAT`, the rhythm fraction, the critical fraction — so tuning is one file
 and a playtest report can point at it. The wire's own numbers stay in `TIMER_PRESETS`, which is the
 only place a room's terms may come from.

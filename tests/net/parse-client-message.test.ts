@@ -14,10 +14,9 @@ import { createNewGame } from '../../src/rules/rules';
 /**
  * INV-N8 — the server-inbound wire boundary, tested as the pure function it is.
  *
- * `tests/server/rooms.test.ts` already proves the parser never throws on a spread of malformed
- * frames, and the socket suites prove a hostile client is answered rather than obeyed. What was
- * missing is the *per-case* half: each message type's own validation, and the size limits at their
- * exact edges. Mutation testing found the hole — removing the visibility, queue, meld-shape,
+ * `server/tests/server_unit.rs` proves the parser never panics on malformed frames, and the
+ * socket suites prove a hostile client is answered rather than obeyed. What was missing is the
+ * *per-case* half: each message type's own validation, and the size limits at their exact edges. Mutation testing found the hole — removing the visibility, queue, meld-shape,
  * meld-id, card-id and reaction guards entirely, and turning every `>` limit into `>=`, changed no
  * test's answer (docs/TESTING.md, the protocol run of record).
  *

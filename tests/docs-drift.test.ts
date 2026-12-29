@@ -34,7 +34,6 @@ const DOCS = markdown(ROOT);
  */
 const KNOWN_ABSENT = new Set([
   'scripts/run-check.mjs', // WORKFLOW.md §13: a proposed wrapper, explicitly not built
-  'docs/specs/', // AGENTS.md / WORKFLOW.md §14: created on demand, empty today
   'monitoring/metrics_token', // created by the operator, git-ignored (OBSERVABILITY_PRIVACY.md)
   'monitoring/grafana_password', // same
 ]);
@@ -50,7 +49,7 @@ const TOP_LEVEL = /^(src|server|tests|e2e|e2e-cross|e2e-multiplayer|e2e-pwa|scri
 
 /**
  * A path reference resolves if the file exists, or the module/test file the docs habitually name
- * without its extension does (`tests/probes`, `server/lobby-soak`, `src/core/settings`).
+ * without its extension does (`tests/probes`, `src/core/settings`).
  */
 function resolves(p: string): boolean {
   const candidates = [p, `${p}.ts`, `${p}.rs`, `${p}.mjs`, `${p}.test.ts`, path.join(p, 'index.ts'), path.join('tests', `${p}.test.ts`)];

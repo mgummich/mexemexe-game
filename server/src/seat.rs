@@ -1,4 +1,4 @@
-//! One chair in a room, matching `server/seat.ts`.
+//! One chair in a room.
 
 use crate::display_name::display_name;
 use crate::protocol::RoomSettings;

@@ -62,7 +62,8 @@ npm run release minor          # or patch / major / an explicit 1.7.0
 git push origin main --follow-tags
 ```
 
-`scripts/release.mjs` bumps `package.json`, rewrites those `Unreleased` headings
+`scripts/release.mjs` stamps the version across `package.json`, `package-lock.json`,
+`server/Cargo.toml` and `server/Cargo.lock`, rewrites those `Unreleased` headings
 into a single `## X.Y.Z — <date>` section (each keeps its title as an `###`
 subhead), commits and creates an annotated `vX.Y.Z` tag. Nothing is pushed until
 you push it.
@@ -75,10 +76,10 @@ bullets regrouped into Fixed / Added / Changed / Docs with the phase each came
 from, then the verbatim section folded into a `<details>` block and a compare
 link. That grouping reads the `- **Fixed: what broke.** why` bullet convention,
 so keep writing them that way — anything unrecognized still shows up, under
-"Also". `--raw-notes X.Y.Z` prints the section unrendered. So the version lives in
-exactly one place: `package.json`'s version feeds the git tag, the release notes
-and — via `vite.config.ts` — the service worker's cache key, which is what makes
-a deploy reach players who already have the game cached.
+"Also". `--raw-notes X.Y.Z` prints the section unrendered. `package.json` is the
+canonical version source (mirrored into `server/Cargo.toml` by `scripts/release.mjs`),
+feeding the git tag, the release notes, the runtime `/health` + `server_listening`
+build stamp, and — via `vite.config.ts` — the service worker's cache key.
 
 `node scripts/release.mjs --selfcheck` covers the bump and CHANGELOG rewriting.
 

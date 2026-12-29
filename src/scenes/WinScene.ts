@@ -9,7 +9,7 @@ import { plural, t } from '../localization/i18n';
 import type { NetClient } from '../net/client';
 import type { RoomPlayerSummary } from '../net/protocol';
 import type { Meld } from '../rules/types';
-import { CARD_H, CARD_W } from '../assets/manifest';
+import { CARD_H, CARD_W, cardTextureKey } from '../assets/manifest';
 import { computeMeldLayout } from '../table/layout';
 import { FEEL, feelMs } from '../ui/feel';
 import { coverBackground, cx, cy, panelW, vy } from '../ui/menu-layout';
@@ -26,8 +26,7 @@ interface PlayerResult {
   avatarKey: string;
   /** Missing for the local human seat and for online opponents — no avatar reaction shown then. */
   personality?: Personality;
-  /** Rematch-summary counters, from the playlog's per-player stats. All 0 for an online match
-   * (the local playlog never observes server-driven turns). */
+  /** Per-player match counters (from local playlog or authoritative `game_over.stats` online). */
   turnsPlayed?: number;
   cardsPlayed?: number;
   draws?: number;
@@ -38,8 +37,7 @@ interface WinData {
   stalemate: boolean;
   config: GameSceneConfig;
   results?: PlayerResult[];
-  /** Localized readback of the winning play (e.g. "X played 2 card(s)") — empty/undefined on a
-   * stalemate or an online match, where no local draft is available. */
+  /** Localized readback of the winning play (e.g. "X played 2 card(s)") — omitted on stalemate. */
   winningMoveText?: string;
   /** Present only after an online match: the live room this result came out of, so REMATCH can
    * walk straight back into the recycled lobby on the same code (ONLINE-23/24). */
@@ -136,18 +134,13 @@ export class WinScene extends Phaser.Scene {
       }
     }
 
-    // Buttons are anchored to the bottom of their own stack (1 button for an online match's
-    // dead-end MENU, 3 otherwise) instead of a fixed offset from the top content — a fixed offset
-    // let the last button run past the world's bottom edge on any short landscape viewport (an
-    // iPhone in landscape), since nothing accounted for how tall the stack itself is.
-    // Three buttons either way now: online is REMATCH / INVITE / LEAVE ROOM, local is
-    // REMATCH / CHANGE PLAYERS / MENU. Same extent, so the clamp below is the same sum.
+    // Buttons are anchored to the bottom of their own 3-button stack (online: REMATCH / INVITE /
+    // LEAVE ROOM; local: REMATCH / CHANGE PLAYERS / MENU) instead of a fixed offset from the top
+    // content, which let the bottom button run off short landscape viewports.
     const stackExtent = 53; // bottom-most button's edge, relative to buttonY0
     const buttonY0Max = view().h - 4 - stackExtent;
-    // buttonY0 is the FIRST button's centre, so its own top edge sits FIRST_BTN_HALF above it —
-    // a content/button gap smaller than that (the original bug) puts the button's top edge
-    // *above* the content bottom it was supposedly clamped past, i.e. still overlapping it.
-    const FIRST_BTN_HALF = 11; // REVANCHE is h=22; the online-only MENU button is h=20
+    // buttonY0 is the FIRST button's centre, so its own top edge sits FIRST_BTN_HALF above it.
+    const FIRST_BTN_HALF = 11; // leading REMATCH button is h=22 in both local and online modes
     const GAP = 6;
 
     const headline = data.stalemate ? '' : (data.winningMoveText ?? '');
@@ -414,7 +407,7 @@ export class WinScene extends Phaser.Scene {
       const cw = CARD_W * scale;
       const ch = CARD_H * scale;
       meld.cards.forEach((card, i) => {
-        const key = card.isJoker ? 'card-joker' : `card-${card.suit}-${card.rank}`;
+        const key = cardTextureKey(card);
         if (!this.textures.exists(key)) return;
         this.add
           .image(8 + pos.x + 4 * scale + cw / 2 + i * pos.cardGap, 8 + pos.y + ch / 2, key)

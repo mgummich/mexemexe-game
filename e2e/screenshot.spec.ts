@@ -1367,11 +1367,37 @@ async function tapWorldUntil(p: Page, wx: number, wy: number, done: () => boolea
   await p.waitForFunction(done, undefined, { timeout: 2_000 });
 }
 
-/** Tap a rendered card by id — the touch path, no drag involved. */
 /** Cards are still flying to their places during the opening deal, so a live coordinate read then
  * points at where a card *was*. Every tap helper waits this out before measuring. */
 async function waitForSettledBoard(p: Page): Promise<void> {
   await p.waitForFunction(() => window.__MEXE__.dealing === false, undefined, { timeout: 10_000 });
+}
+
+/**
+ * Clicks the tutorial NEXT button, retrying across re-renders if `renderAll()` rebuilds the panel
+ * mid-click, plus a step-index waiter.
+ */
+function tutorialStepper(page: Page, nextX: number, nextY: number): {
+  clickNext: () => Promise<void>;
+  waitStep: (step: number) => Promise<void>;
+} {
+  return {
+    clickNext: async (): Promise<void> => {
+      const before = await page.evaluate(() => window.__MEXE__.tutorialStep);
+      for (let attempt = 0; attempt < 5; attempt++) {
+        await page.mouse.click(nextX, nextY);
+        try {
+          await page.waitForFunction((s) => window.__MEXE__.tutorialStep !== s, before, { timeout: 2_500 });
+          return;
+        } catch {
+          // swallowed by a re-render — press again
+        }
+      }
+    },
+    waitStep: async (step: number): Promise<void> => {
+      await page.waitForFunction((s) => window.__MEXE__.tutorialStep === s, step, { timeout: 15_000 });
+    },
+  };
 }
 
 /**
@@ -1748,25 +1774,7 @@ test('tutorial: first-run 12-step completion, including the trinca-limit and jok
   await page.waitForFunction(() => window.__MEXE__.tutorialStep === 0);
 
   const [nextX, nextY] = toScreen(438, 144); // tutorial NEXT button
-  // The tutorial panel is rebuilt wholesale by renderAll(), so a click landing in that window hits
-  // a destroyed button and is swallowed — the step then never advances and waitStep() times out.
-  // Press again until the step actually moves; waitStep() below still asserts the exact step, so
-  // this only removes the race, it never weakens the assertion.
-  const clickNext = async (): Promise<void> => {
-    const before = await page.evaluate(() => window.__MEXE__.tutorialStep);
-    for (let attempt = 0; attempt < 5; attempt++) {
-      await page.mouse.click(nextX, nextY);
-      try {
-        await page.waitForFunction((s) => window.__MEXE__.tutorialStep !== s, before, { timeout: 2_500 });
-        return;
-      } catch {
-        // swallowed by a re-render — press again
-      }
-    }
-  };
-  const waitStep = async (step: number): Promise<void> => {
-    await page.waitForFunction((s) => window.__MEXE__.tutorialStep === s, step, { timeout: 15_000 });
-  };
+  const { clickNext, waitStep } = tutorialStepper(page, nextX, nextY);
 
   // step0 "goal": explanatory only
   await clickNext();
@@ -1909,19 +1917,7 @@ test('tutorial-reduced-motion: the invalid/undo step still shows the Undo callou
   await page.waitForFunction(() => window.__MEXE__.scene === 'tutorial' && window.__MEXE__.mexe !== null);
   await page.waitForFunction(() => window.__MEXE__.tutorialStep === 0);
   const [nextX, nextY] = toScreen(438, 144);
-  const clickNext = async (): Promise<void> => {
-    const before = await page.evaluate(() => window.__MEXE__.tutorialStep);
-    for (let attempt = 0; attempt < 5; attempt++) {
-      await page.mouse.click(nextX, nextY);
-      try {
-        await page.waitForFunction((s) => window.__MEXE__.tutorialStep !== s, before, { timeout: 2_500 });
-        return;
-      } catch { /* re-rendered mid-click — try again */ }
-    }
-  };
-  const waitStep = async (step: number): Promise<void> => {
-    await page.waitForFunction((s) => window.__MEXE__.tutorialStep === s, step, { timeout: 15_000 });
-  };
+  const { clickNext, waitStep } = tutorialStepper(page, nextX, nextY);
   await clickNext(); // step0 -> 1
   await waitStep(1);
   await page.evaluate(() => {

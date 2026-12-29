@@ -12,8 +12,8 @@ for the container walkthrough see [SELF_HOSTING.md](SELF_HOSTING.md).
 | Surface | What it holds | Where it lives |
 | ------- | ------------- | -------------- |
 | Server logs | One JSON line per event: `{ts, level, event, ...bounded fields}` | Container stdout/stderr only |
-| `/metrics` | Aggregate process counters and gauges, no labels beyond a three-value `reason` | In memory, scraped |
-| `/health` | `ok`, uptime, room count, connection count, protocol version | In memory |
+| `/metrics` | Aggregate process counters and gauges, no labels beyond a four-value `reason` | In memory, scraped |
+| `/health` | `ok`, uptime, room count, connection count, queue size, protocol version | In memory |
 | nginx | Errors only | Container stderr |
 | Client play log | In-session gameplay counters | The player's own tab, in memory |
 
@@ -69,23 +69,20 @@ forgetting:
 
 ### Exceptions are logged as a type, not as text
 
-An exception message is attacker- and player-influenced free text: a name, a room code or an
-entire payload can end up inside one. Every catch site therefore logs `errorFields(err)`, which
-yields the error's *class* and nothing else:
+An exception or panic message is attacker- and player-influenced free text: a name, a room code or an
+entire payload can end up inside one. Every error site therefore logs `error_fields(name, msg, config.mode)`
+(`server/src/log.rs`), which in production yields the error's *class* and nothing else:
 
 ```json
-{"ts":"2026-01-01T00:00:00.000Z","level":"error","event":"message_handler_error","errorType":"TypeError"}
+{"ts":"2026-01-01T00:00:00.000Z","level":"error","event":"message_handler_error","errorType":"RulesError"}
 ```
 
-`errorType` is the error's class name, and it is validated as one: a source-code identifier,
-letters and digits, at most 40 characters. `Error.prototype.name` is writable, so a name
-carrying runtime data would otherwise smuggle free text straight back into the line; anything
-not matching is reported as plain `Error`.
+`errorType` is validated as a source-code identifier (`[A-Za-z][A-Za-z0-9_]{0,39}`); anything
+not matching is reported as plain `Error` so runtime data in an error name can never smuggle
+free text back into the line.
 
 **In development the message is kept** (as `errorMessage`, still redacted and length-capped by
-the logger), because there the operator is the developer. The mode comes from `config.mode`,
-and `errorFields` defaults to production behaviour when no mode is passed — the safe direction
-for a future call site to be wrong in.
+the logger), because there the operator is the developer. The mode comes explicitly from `config.mode`.
 
 So the debugging path for a production throw is: read the `errorType` and the rate, then
 reproduce locally or in staging, where the message and the stack are in front of you.
@@ -123,7 +120,7 @@ series per player *is* a tracking system however it is labelled.
 | `mexemexe_message_handler_errors_total` | counter | Throws caught by the inbound handler |
 | `mexemexe_socket_errors_total` | counter | Socket-level errors from the WebSocket layer |
 
-**Label policy.** `reason`, drawn from a fixed three-value set, is the only label in the whole
+**Label policy.** `reason`, drawn from a fixed four-value set (`global_cap`, `ip_cap`, `origin`, `banned`), is the only label in the whole
 exposition — and `tests/server/index.integration.test.ts` asserts exactly that by matching every
 label in the rendered output against that set. A label may never carry a player ID or name, a
 room code, an IP, a token, a user agent, a request or session ID, a URL, or an exception
@@ -146,7 +143,7 @@ fatal config error — protection that can be guessed is worse than none, becaus
 protection.
 
 `/health` stays open regardless: load balancers and the Docker healthcheck depend on it, and it
-is five aggregate numbers.
+is six aggregate fields.
 
 To run the monitoring profile, create both halves of the secret at once:
 
@@ -163,10 +160,10 @@ git-ignored.
 
 ```bash
 curl http://localhost:8787/health
-{"ok":true,"uptimeSec":142,"rooms":3,"connections":7,"protocol":4}
+{"ok":true,"uptimeSec":142,"rooms":3,"connections":7,"queued":0,"protocol":12}
 ```
 
-Five fields, all numbers or booleans, all aggregate. No identifiers, no config dump, no
+Six fields (`ok` plus five aggregate integers), all aggregate. No identifiers, no config dump, no
 diagnostics. Any other path is a 404. The Docker healthcheck polls it every 30s.
 
 ## nginx
@@ -261,16 +258,11 @@ no seed.
 
 ### Replay, play log and save are three artifacts
 
-| Artifact | Answers | Lives |
-|---|---|---|
-| Save (`serializeGameState`) | "where was the player?" | `localStorage` |
-| Replay (`replay.ts`) | "how did it get there, exactly?" | a file a developer asks for |
-| Play log (`playlog.ts`) | "what did the session look like?" | memory, this tab, this session |
-
-They overlap in neither content nor purpose: the replay holds inputs and no
-timing, the play log holds timing and statistics and no inputs. Do not merge
-them — a single artifact would have to carry a wall-clock-shaped timeline into a
-deterministic format.
+Canonical comparison and storage boundaries live in [ARCHITECTURE.md](ARCHITECTURE.md#persistence):
+preferences/progress/cosmetics persist in `localStorage` (`mexe-save`, never a raw `serializeGameState`
+snapshot), deterministic replays (`src/game-state/replay.ts`) hold inputs with no wall-clock timing
+and are exported only on explicit developer request, and the play log (`src/core/playlog.ts`) holds
+in-memory session timing/counters with no raw player inputs. Do not merge them.
 
 ## Retention
 

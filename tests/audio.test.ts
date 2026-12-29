@@ -1,20 +1,6 @@
 import { describe, expect, it, beforeAll, vi } from 'vitest';
 import type { MusicContext } from '../src/audio/music';
-
-/** Minimal in-memory Storage stand-in — avoids pulling jsdom into the node test env (same pattern as persistence.test.ts). */
-function memoryStorage(initial: Record<string, string> = {}): Storage {
-  const data = new Map(Object.entries(initial));
-  return {
-    getItem: (k: string) => (data.has(k) ? data.get(k)! : null),
-    setItem: (k: string, v: string) => void data.set(k, v),
-    removeItem: (k: string) => void data.delete(k),
-    clear: () => data.clear(),
-    key: () => null,
-    get length() {
-      return data.size;
-    },
-  } as Storage;
-}
+import { memoryStorage } from './helpers/dom';
 
 // The `settings` singleton reads `localStorage` at import time; the plain node test
 // environment has none, so stub one in before any of these modules load.

@@ -8,7 +8,6 @@ pub mod match_ledger;
 pub mod matchmaking;
 pub mod metrics;
 pub mod protocol;
-pub mod replay;
 pub mod rng;
 pub mod rooms;
 pub mod rules;

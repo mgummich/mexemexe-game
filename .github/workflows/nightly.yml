@@ -90,8 +90,9 @@ jobs:
     name: Dependency advisories
     runs-on: ubuntu-latest
     # Nightly, not per-PR: a new advisory published mid-review is not the reviewer's problem, and a
-    # gate that fails for reasons unrelated to the diff gets ignored. Runtime deps are audited at a
-    # lower threshold than dev tooling, because only they reach a player or a served room.
+    # gate that fails for reasons unrelated to the diff gets ignored. Runtime client deps are audited
+    # at a lower threshold than dev tooling, because only they ship to the browser (`cargo-audit`
+    # below checks the Rust server binary).
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
@@ -100,7 +101,7 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
-      - name: Runtime dependencies (phaser, ws)
+      - name: Runtime dependencies (phaser)
         run: npm audit --omit=dev --audit-level=moderate
       - name: Dev tooling
         run: npm audit --audit-level=high
@@ -122,7 +123,7 @@ jobs:
   flake-detection:
     name: WebKit touch flake detection
     runs-on: ubuntu-latest
-    # ~35s install + 5 repeats x 2 projects of a suite measured at 2m04 for all 8 projects combined
+    # ~35s install + 5 repeats x 2 projects of a suite measured at 2m04 for all 10 projects combined
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
