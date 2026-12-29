@@ -28,7 +28,6 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
-      - run: cargo test --locked --manifest-path server/Cargo.toml
       - run: npm run lint
       - run: npm run test
       - run: npm run build

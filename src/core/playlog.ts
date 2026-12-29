@@ -296,10 +296,6 @@ export const playlog = {
     enabled = on;
   },
 
-  isEnabled(): boolean {
-    return enabled;
-  },
-
   /**
    * App-lifetime subscriptions: facts about the *session*, not about any one match. Owned by
    * `main.ts` from boot to page unload, which is exactly this bus's own lifetime. Returns the

@@ -61,9 +61,9 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: aiOutput ? ['lcov', 'json-summary'] : ['text', 'lcov', 'json-summary'],
-      // Only the modules the vitest suites actually import (see grep across tests/**).
-      // src/scenes, src/ui, src/assets and main.ts are Phaser/browser glue exercised by
-      // the Playwright suites instead.
+      // Core domain, application, state, wire and table logic tested directly in Node.
+      // src/scenes, src/ui (mixed Phaser widgets + layout helpers), src/assets and main.ts are
+      // covered end-to-end by the Playwright suites instead.
       include: [
         'src/ai/**',
         'src/audio/**',

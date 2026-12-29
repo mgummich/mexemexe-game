@@ -4,6 +4,22 @@ All notable changes to MEXEMEXE!. Entries below are historical and are kept as
 written: some name phase audits and status files that have since been deleted,
 and those remain readable in git history.
 
+## Unreleased — Audit fixes
+
+- **Fixed: reloading a tab opened from an invite link took a second seat.** The leftover first seat
+  kept the match from starting. The tab now reclaims its own seat before it uses the link.
+- **Fixed: a connection that died silently left a frozen board.** The client now notices an
+  unanswered ping and reconnects.
+- **Fixed: room codes could be guessed without limit by reconnecting.** Failed joins are now also
+  budgeted per address: thirty a minute.
+- **Changed: per-address limits and bans treat an IPv6 /64 as one source.** The server refuses to
+  start when `MEXE_BANNED_IPS` holds something that is not an address.
+- **Changed: a lobby nobody has used for `MEXE_IDLE_TIMEOUT_MS` closes even with a tab open.**
+- **Fixed: a name made only of invisible letters is no longer accepted.**
+- **Fixed: changing the server's system clock no longer ends turns early or late.**
+- **Removed: crash recordings the server kept in memory but nothing could read.** `room_crashed` is
+  still logged, without its `replayActions` count.
+
 ## 1.13.0 — 2026-12-26
 
 ### Mobile play, tutorial and match stats

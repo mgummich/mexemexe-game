@@ -1,4 +1,4 @@
-//! Prometheus text-format aggregate metrics matching `server/metrics.ts`.
+//! Prometheus text-format aggregate metrics.
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Counters {
@@ -246,7 +246,7 @@ pub fn render_metrics(s: &MetricsSnapshot, c: &Counters) -> String {
     metric(
         &mut out,
         "mexemexe_socket_errors_total",
-        "Socket-level errors reported by ws.",
+        "Socket-level WebSocket transport errors.",
         "counter",
         &[format!(
             "mexemexe_socket_errors_total {}",

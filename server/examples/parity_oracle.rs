@@ -11,7 +11,6 @@ use mexe_server::hash::fnv1a;
 use mexe_server::protocol::{
     build_view, normalize_room_settings, parse_client_message, RoomSettings, SubmitTurnMeld,
 };
-use mexe_server::replay::replay_hash;
 use mexe_server::rng::SeededRng;
 use mexe_server::rules::{
     analyze_meld, apply_confirmed_turn, can_confirm_turn, cards_conserved, create_new_game,
@@ -150,7 +149,7 @@ fn handle(req: Request) -> Value {
             Ok(state) => json!({
                 "ok": true,
                 "serialized": serialize_game_state(&state),
-                "replayHash": replay_hash(&state),
+                "replayHash": fnv1a(&serialize_game_state(&state)),
                 "conserved": cards_conserved(&state),
             }),
             Err(e) => json!({ "ok": false, "error": e.message }),
@@ -188,7 +187,7 @@ fn handle(req: Request) -> Value {
                     json!({
                         "ok": true,
                         "serialized": serialize_game_state(&next),
-                        "replayHash": replay_hash(&next),
+                        "replayHash": fnv1a(&serialize_game_state(&next)),
                         "conserved": cards_conserved(&next),
                     })
                 }
@@ -198,7 +197,7 @@ fn handle(req: Request) -> Value {
             let next = draw_and_end_turn(&state);
             json!({
                 "serialized": serialize_game_state(&next),
-                "replayHash": replay_hash(&next),
+                "replayHash": fnv1a(&serialize_game_state(&next)),
                 "conserved": cards_conserved(&next),
             })
         }

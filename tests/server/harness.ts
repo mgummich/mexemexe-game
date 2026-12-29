@@ -101,12 +101,10 @@ export async function startServer(port: number, env: Record<string, string> = {}
 export class Client {
   readonly received: ServerMessage[] = [];
   closeCode: number | null = null;
-  closeReason = '';
   constructor(private readonly ws: WebSocket) {
     ws.on('message', (d) => this.received.push(JSON.parse(String(d)) as ServerMessage));
-    ws.on('close', (code, reason) => {
+    ws.on('close', (code) => {
       this.closeCode = code;
-      this.closeReason = String(reason);
     });
   }
 
@@ -178,8 +176,6 @@ export class Client {
   }
 }
 
-/** The server only starts a lobby whose every occupied seat is ready, so a test must observe
- * that state before sending start_game. */
 export function stopServer(server: Server | undefined): void {
   if (!server) return;
   try {
@@ -189,6 +185,8 @@ export function stopServer(server: Server | undefined): void {
   }
 }
 
+/** The server only starts a lobby whose every occupied seat is ready, so a test must observe
+ * that state before sending start_game. */
 export function allSeatsReady(c: Client): Promise<void> {
   return c.until(
     (msgs) =>

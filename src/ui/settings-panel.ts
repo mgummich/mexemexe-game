@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { AVATARS, CARD_BACKS, cosmeticTextureKey, DEFAULT_AVATAR, DEFAULT_CARD_BACK, DEFAULT_TABLE_THEME, TABLE_THEMES, type CosmeticOption } from '../cosmetics';
-import { AI_DIFFICULTIES, AI_EXPLAIN_MODES, AI_SPEEDS, type HelperMode } from '../core/persistence';
+import { AI_DIFFICULTIES, AI_EXPLAIN_MODES, AI_SPEEDS, HELPER_MODES } from '../core/persistence';
 import { playlog } from '../core/playlog';
 import { settings } from '../core/settings';
 import { BLITZ_TURN_BOUNDS } from '../game-state/timing';
@@ -30,12 +30,6 @@ function cycleCosmeticId(list: readonly CosmeticOption[], currentId: string): st
  * settings row, so a new row is a list plus a label key rather than another bespoke cycler. */
 function cycleOption<T extends string>(list: readonly T[], current: T): T {
   return list[(list.indexOf(current) + 1) % list.length]!;
-}
-
-/** beginner -> standard -> expert -> beginner, same wrap-around cycling as cycleCosmeticId. */
-const HELPER_MODES: readonly HelperMode[] = ['beginner', 'standard', 'expert'];
-function cycleHelperMode(current: HelperMode): HelperMode {
-  return HELPER_MODES[(HELPER_MODES.indexOf(current) + 1) % HELPER_MODES.length]!;
 }
 
 /** Copies the play-log export to the clipboard for a tester who won't open a console. Falls
@@ -155,7 +149,7 @@ export function openSettingsPanel(scene: Phaser.Scene, onClosed: () => void): ()
     // showGame() rather than setLabel() — a PixelButton's tooltip text is fixed at construction,
     // and each mode has its own description.
     rowBtn(cx, rowY(GameRow.HelperMode), helperCaption(), () => {
-      settings.update({ helperMode: cycleHelperMode(settings.helperMode()) });
+      settings.update({ helperMode: cycleOption(HELPER_MODES, settings.helperMode()) });
       showGame();
     }, { tooltip: t(`settings.helperModeHint.${settings.helperMode()}`) });
 

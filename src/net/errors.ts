@@ -1,7 +1,7 @@
 import { t } from '../localization/i18n';
-import { SERVER_ERROR_CODES, type ServerErrorCode } from './protocol';
+import { SERVER_ERROR_CODES } from './protocol';
 
-export { SERVER_ERROR_CODES, type ServerErrorCode };
+export { SERVER_ERROR_CODES };
 
 /** Player-facing copy for a server error code — never the raw developer `message` string, which
  * stays in `msg.message`/logs only. Unknown codes (future server code the client hasn't shipped

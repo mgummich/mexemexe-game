@@ -118,8 +118,8 @@ export function writeDisplayName(name: string): void {
  * a credential. Nothing that can reclaim a seat is representable in a `RecentRoom`. */
 const RECENT_KEY = 'mexe.online.recent';
 
-/** Short list on purpose. The point is "the room we were just in", not an account history — six
- * stale codes would cost a player more reading than typing five characters would. */
+/** Short list on purpose. The point is "the room we were just in", not an account history — a long
+ * list of stale codes would cost a player more reading than typing five characters would. */
 export const MAX_RECENT_ROOMS = 5;
 
 /**
@@ -196,6 +196,8 @@ export class NetClient {
   private statusListeners = new Set<(s: ConnStatus, reason?: ConnReason) => void>();
   private listeners = new Map<string, Set<ServerListener>>();
   private pingTimer: ReturnType<typeof setInterval> | null = null;
+  /** Whether anything at all arrived since the last ping went out. */
+  private heardSincePing = true;
   /** Set by disconnect()/leaveRoom() so onclose knows not to retry a deliberate close. */
   private explicitClose = false;
   /** How many reconnect attempts this drop has already spent. Indexes RECONNECT_DELAYS_MS; reset
@@ -225,6 +227,11 @@ export class NetClient {
    * scene's input lock), but `submitRaw` deliberately bypasses that lock, and a refusal it asked
    * for must still arrive. */
   private outstandingProposals = new Set<string>();
+
+  /** Whether this tab holds a seat or a search it will ask the server for on the next open. */
+  hasSession(): boolean {
+    return readToken() !== null;
+  }
 
   getStatus(): ConnStatus {
     return this.status;
@@ -273,12 +280,7 @@ export class NetClient {
     }
     // A CLOSING socket can fire after its replacement is live. Detach its callbacks so it
     // cannot stop the new ping loop or overwrite the current connection status.
-    if (this.ws) {
-      this.ws.onopen = null;
-      this.ws.onclose = null;
-      this.ws.onerror = null;
-      this.ws.onmessage = null;
-    }
+    this.detachSocket();
     this.ws = ws;
     ws.onopen = () => {
       if (this.ws !== ws) return;
@@ -291,19 +293,7 @@ export class NetClient {
     };
     ws.onclose = () => {
       if (this.ws !== ws) return;
-      // Only a socket that actually opened counts as a disconnect — a refused connection is a
-      // never-reachable server (handled below), and counting it would inflate the drop metric.
-      if (this.status !== 'connecting') playlog.record('net:disconnect');
-      this.stopPing();
-      // Never got past 'connecting': the socket never opened at all (server not running/refused),
-      // not a mid-session drop. Distinct terminal status so the scene can show dedicated copy
-      // instead of the generic dropped-connection message.
-      if (this.status === 'connecting') {
-        this.setStatus('error', 'unreachable');
-        return;
-      }
-      if (!this.explicitClose && readToken() && this.scheduleReconnect()) return;
-      this.setStatus('closed');
+      this.onSocketGone();
     };
     ws.onerror = () => {
       if (this.ws !== ws) return;
@@ -312,18 +302,19 @@ export class NetClient {
     };
     ws.onmessage = (ev) => {
       if (this.ws !== ws) return;
+      this.heardSincePing = true;
       // Every inbound frame crosses the wire boundary here: anything that is not a well-formed
       // protocol message is dropped before it can reach token storage or a typed listener.
       const msg = parseServerMessage(String(ev.data));
       if (msg === null) return;
       this.pushTrace('in', msg.type);
-      if (msg.type === 'room_joined') writeToken(msg.token);
+      if (msg.type === 'room_joined') this.startSession(msg.token);
       // A queue entry is a session like a seat is, and it is keyed by the same token — storing it
       // here is what makes a reload or a resumed phone reconnect into the search it left. The
       // states that end an entry drop it, so a dead token never becomes the next visit's
       // reconnect attempt.
       if (msg.type === 'queue_state') {
-        if (msg.status === 'queued' && msg.token) writeToken(msg.token);
+        if (msg.status === 'queued' && msg.token) this.startSession(msg.token);
         else if (msg.status === 'idle' || msg.status === 'expired') clearToken();
       }
       // Latched so a scene that starts *after* a push can still read it. The room_state carrying
@@ -354,6 +345,47 @@ export class NetClient {
       const set = this.listeners.get(msg.type);
       if (set) for (const cb of set) cb(msg);
     };
+  }
+
+  /** A new seat or search earns the whole reconnect schedule, even after a refused resume spent it. */
+  private startSession(token: string): void {
+    writeToken(token);
+    this.reconnectAttempt = 0;
+  }
+
+  private detachSocket(): void {
+    if (!this.ws) return;
+    this.ws.onopen = null;
+    this.ws.onclose = null;
+    this.ws.onerror = null;
+    this.ws.onmessage = null;
+  }
+
+  /** The current socket is dead: retry while there is a session to return to, else go terminal. */
+  private onSocketGone(): void {
+    // Only a socket that actually opened counts as a disconnect — a refused connection is a
+    // never-reachable server (handled below), and counting it would inflate the drop metric.
+    if (this.status !== 'connecting') playlog.record('net:disconnect');
+    this.stopPing();
+    // Never got past 'connecting': the socket never opened at all (server not running/refused),
+    // not a mid-session drop. Distinct terminal status so the scene can show dedicated copy
+    // instead of the generic dropped-connection message.
+    if (this.status === 'connecting') {
+      this.setStatus('error', 'unreachable');
+      return;
+    }
+    if (!this.explicitClose && readToken() && this.scheduleReconnect()) return;
+    this.setStatus('closed');
+  }
+
+  /** Abandon a socket whose network vanished. The browser holds it in CLOSING until TCP gives up,
+   * so waiting for `onclose` would leave the player on a frozen board for minutes. */
+  private dropSilentSocket(): void {
+    const silent = this.ws;
+    this.detachSocket();
+    this.ws = null;
+    silent?.close();
+    this.onSocketGone();
   }
 
   /** Explicit exit from the online flow: tells the server, drops the reconnect token, closes the socket. */
@@ -554,7 +586,14 @@ export class NetClient {
 
   private startPing(): void {
     this.stopPing();
+    this.heardSincePing = true;
     this.pingTimer = setInterval(() => {
+      // The server answers every ping, so a whole interval of silence means nobody is there.
+      if (!this.heardSincePing) {
+        this.dropSilentSocket();
+        return;
+      }
+      this.heardSincePing = false;
       this.sendRaw({ v: PROTOCOL_VERSION, type: 'ping', reqId: this.nextReqId() });
     }, PING_INTERVAL_MS);
   }

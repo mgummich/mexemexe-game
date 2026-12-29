@@ -2,15 +2,15 @@ name: Update visual baselines
 
 # Manual, because a baseline is a review: someone has to look at the images before they become
 # the thing every later run is compared against (docs/TESTING.md, "Visual baselines"). This job
-# produces them on the runner whose renderer CI actually gates with, and opens a pull request so
-# the looking happens in a diff rather than in someone's working copy.
+# produces them on the Linux runner whose renderer nightly `visual-regression` checks against,
+# and opens a pull request so the looking happens in a diff rather than in someone's working copy.
 on:
   workflow_dispatch:
     inputs:
       reason:
         description: 'Why the baselines are being updated (goes in the PR body)'
         required: true
-        default: 'No linux baselines committed yet'
+        default: 'Intentional visual change'
 
 permissions:
   contents: write

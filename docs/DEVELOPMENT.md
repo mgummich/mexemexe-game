@@ -79,11 +79,12 @@ so a capture does not have to click through the settings panel.
 | `npm run preview` | Serve `dist/` on :4173 |
 | `npm run server` | WebSocket server for online rooms |
 | `npm run replay run <file>` / `record <seed>` | Reproduce or capture a deterministic match — see below |
+| `npm run simulate -- --seeds 1-200` | Batch deterministic AI-vs-AI match simulations |
 | `npm run test` / `test:watch` / `test:server` | Vitest + `cargo test` for the Rust server — see [TESTING.md](TESTING.md) |
 | `npm run test:property` / `test:replay` / `test:mutation` | Extended fuzz budget, the golden replays alone, mutation testing — see [TESTING.md](TESTING.md) |
 | `npm run lint` | ESLint + `tsc --noEmit` + `cargo clippy -D warnings` |
 | `npm run screenshot` | Build + Playwright screenshot/perf suite |
-| `npm run verify` / `verify:multiplayer` / `verify:multiplayer:chromium` / `verify:cross` / `verify:pwa` / `verify:preview` | Verification gates — see [TESTING.md](TESTING.md) |
+| `npm run verify` / `verify:multiplayer` / `verify:multiplayer:chromium` / `verify:cross` / `verify:pwa` / `verify:visual` / `verify:preview` | Verification gates — see [TESTING.md](TESTING.md) |
 | `npm run gen:cosmetics` | Regenerate procedural table/card-back/emote PNGs (deterministic) |
 | `npm run gen:icons` | Regenerate the PWA manifest icons (deterministic) |
 | `npm run health` | Roadmap and risk health, derived — see below |
@@ -99,15 +100,12 @@ npm run health
 ```
 
 Derives the state of the roadmap from `docs/ROADMAP_STATUS.json` — the current
-phase, how phases closed, anything `BLOCKED`, and the two risk lists that matter:
-risks deferred to a phase that has **already passed** (the actionable ones, since
-nobody is coming back for them by accident) and risks waiting on a phase still
-ahead.
-
-It prints three lists: risks deferred to a phase that has **already passed** (the
-actionable ones), risks waiting on a phase still ahead, and risks a **standing
-control** owns — the ones no phase will ever close, because the thing that
-watches them is a recurring job rather than a milestone.
+phase, how phases closed, anything `BLOCKED`, and three risk lists: risks
+deferred to a phase that has **already passed** (the actionable ones, since
+nobody is coming back for them by accident), risks waiting on a phase still
+ahead, and risks a **standing control** owns — the ones no phase will ever
+close, because the thing that watches them is a recurring job rather than a
+milestone.
 
 It prints no score. One number would hide which area is failing, which is the
 only thing worth knowing. And it restates nothing: every other signal is a

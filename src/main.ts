@@ -140,22 +140,13 @@ const portrait = window.matchMedia('(orientation: portrait) and (max-width: 820p
 let hintTimer: ReturnType<typeof setTimeout> | undefined;
 function updatePortraitHint(): void {
   clearTimeout(hintTimer);
-  if (!portrait.matches) {
-    portraitHint.style.display = 'none';
-    return;
-  }
-  // Only during a match. On the menu/tutorial there is nothing crowded to escape, and a banner
-  // that greets every phone player at boot reads as "this game does not want to be in portrait"
-  // — which is wrong: portrait has a hand-authored layout (see src/ui/regions.ts).
-  if (debugApi.scene !== 'game') {
-    portraitHint.style.display = 'none';
-    return;
-  }
-  // MOBILE-13: "only on very dense portrait boards" — a hint on every portrait match, empty table
-  // included, is exactly the unhelpful default this item asks not to ship. Melds on the table is
-  // the cheapest scene-agnostic density proxy debugApi already exposes (renderedMeldStatus() is
-  // last-render-accurate, same field the e2e suite reads for meld counts).
-  if (debugApi.renderedMeldStatus().length < DENSE_TABLE_MELDS) {
+  // Only during a dense portrait match (MOBILE-13): on menu/tutorial or sparse tables there is
+  // nothing crowded to escape, and portrait has a hand-authored layout (see src/ui/regions.ts).
+  if (
+    !portrait.matches ||
+    debugApi.scene !== 'game' ||
+    debugApi.renderedMeldStatus().length < DENSE_TABLE_MELDS
+  ) {
     portraitHint.style.display = 'none';
     return;
   }

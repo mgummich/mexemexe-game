@@ -25,9 +25,9 @@ export default defineConfig({
       'tests/ai.test.ts',
       'tests/property/*.test.ts',
       // The wire contract (`src/net/protocol.ts`, `src/net/viewToState.ts`) joined the mutation
-      // scope, so the suites that can observe it join the runner: the view projection and its
-      // seat validation, the session that adopts a frame, the settings normalizer and the
-      // reconnect/error decoding. All four are pure — no socket is opened here.
+      // scope, so the pure suites that observe it join the runner (view projection, session frame
+      // adoption, lobby machine, settings normalizer, client-message parser, reconnect/errors) —
+      // no socket is opened here.
       'tests/viewToState.test.ts',
       'tests/online-session.test.ts',
       'tests/net/*.test.ts',

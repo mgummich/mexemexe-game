@@ -1,4 +1,8 @@
-import { SUITS } from '../rules/types';
+import { SUITS, type Card } from '../rules/types';
+
+export function cardTextureKey(card: Pick<Card, 'isJoker' | 'suit' | 'rank'>): string {
+  return card.isJoker ? 'card-joker' : `card-${card.suit}-${card.rank}`;
+}
 
 interface AssetDef {
   key: string;

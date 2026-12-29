@@ -125,6 +125,8 @@ or read the sources here:
 |---|---|
 | [`docs/GAME_RULES.md`](docs/GAME_RULES.md) | Source of truth for the implemented rules |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Module map, data flow, where new code goes |
+| [`docs/ARCHITECTURE_AUDIT.md`](docs/ARCHITECTURE_AUDIT.md) | Architecture risk register and audit evidence |
+| [`docs/INVARIANTS.md`](docs/INVARIANTS.md) | System invariants and canonical scenarios |
 | [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) | Setup, scripts, env vars, troubleshooting |
 | [`docs/TESTING.md`](docs/TESTING.md) | Test suites, verification gates, CI |
 | [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) | Performance budgets and target devices |

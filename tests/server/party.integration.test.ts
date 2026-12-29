@@ -6,7 +6,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PROTOCOL_VERSION } from '../../src/net/protocol';
-import { freePort, Client, startServer, stopServer, type Server } from './harness';
+import { allSeatsReady, freePort, Client, startServer, stopServer, type Server } from './harness';
 
 let PORT = 0;
 
@@ -117,10 +117,7 @@ describe('reactions over the wire (OS-20..OS-24, OS-33, OS-34)', () => {
     const { host, guest } = await twoInARoom();
     host.send({ type: 'ready', ready: true });
     guest.send({ type: 'ready', ready: true });
-    await guest.until(
-      (msgs) => msgs.some((m) => m.type === 'room_state' && m.players.length === 2 && m.players.every((p) => p.ready)),
-      'both seats ready',
-    );
+    await allSeatsReady(guest);
     const state = [...guest.received].reverse().find((m) => m.type === 'room_state');
     expect(state && state.type === 'room_state' && state.players.every((p) => p.wins === 0)).toBe(true);
     expect(state && state.type === 'room_state' && state.party.matches).toEqual([]);

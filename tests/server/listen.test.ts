@@ -10,10 +10,9 @@ afterEach(() => {
 
 describe('SRV-LISTEN a port it cannot have is a loud failure', () => {
   /**
-   * Before this, `server.listen` had no `error` handler: EADDRINUSE surfaced as an unhandled
-   * event, and anything probing `/health` got a cheerful answer from whatever process already
-   * owned the port. That is how a fixed-port e2e run ended up driving a foreign server and
-   * reporting the result as a lobby bug (see docs/TESTING.md, multiplayer suite).
+   * If a bind failure (`EADDRINUSE`) does not exit loudly, anything probing `/health` gets an
+   * answer from whatever process already owned the port — which is how a fixed-port e2e run can
+   * end up driving a foreign server and reporting the result as a lobby bug (see docs/TESTING.md).
    */
   it('exits non-zero and names the port instead of throwing an unhandled error', async () => {
     const port = await freePort();

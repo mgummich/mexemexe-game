@@ -1,25 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { onAppHidden, onAppVisible } from '../src/core/lifecycle';
-
-/** Minimal addEventListener/removeEventListener stub standing in for `document` or `window`,
- * same recipe as offline.test.ts's fakeTarget for src/core/pwa.ts. */
-function fakeTarget(): {
-  target: { addEventListener: (t: string, fn: () => void) => void; removeEventListener: (t: string, fn: () => void) => void };
-  fire: (type: string) => void;
-} {
-  const handlers = new Map<string, Set<() => void>>();
-  const target = {
-    addEventListener: (type: string, fn: () => void) => {
-      let set = handlers.get(type);
-      if (!set) { set = new Set(); handlers.set(type, set); }
-      set.add(fn);
-    },
-    removeEventListener: (type: string, fn: () => void) => {
-      handlers.get(type)?.delete(fn);
-    },
-  };
-  return { target, fire: (type) => handlers.get(type)?.forEach((fn) => fn()) };
-}
+import { fakeTarget } from './helpers/dom';
 
 describe('onAppHidden', () => {
   it('fires only when visibilityState is hidden, ignores other visibilitychange firings', () => {

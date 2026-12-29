@@ -252,41 +252,6 @@ export function spendClock(clockMs: number, usedMs: number, incrementMs: number,
 }
 
 /**
- * Time Attack difficulty presets. Same rule as Blitz: a preset is a set of defaults, Perfect
- * Rhythm and Adrenaline are in all of them because they are not settings, and Panic and Last
- * Breath keep their own switches.
- *
- * The ladder is clock first, then how much help manages it: Easy has a long clock, a generous
- * increment and every power; Expert has a short clock, a thin increment and nothing else at all.
- */
-export interface TimeAttackPreset {
-  readonly startClockMs: number;
-  readonly incrementMs: number;
-  readonly assists: Assists;
-}
-
-export const TIME_ATTACK_PRESETS: Record<BlitzDifficulty, TimeAttackPreset> = {
-  easy: {
-    startClockMs: 120_000, incrementMs: 5_000,
-    assists: { panicMs: 8_000, panicUses: 2, lastBreathMs: 4_000, freezeMs: 10_000, freezeUses: 1, maxDebtMs: 20_000 },
-  },
-  medium: {
-    startClockMs: 90_000, incrementMs: 4_000,
-    assists: { panicMs: 6_000, panicUses: 1, lastBreathMs: 3_000, freezeMs: 10_000, freezeUses: 1, maxDebtMs: 0 },
-  },
-  // Hard is the lobby's Time Attack preset, so practice and the real room agree.
-  hard: {
-    startClockMs: 60_000, incrementMs: 3_000,
-    assists: { ...NO_ASSISTS, panicMs: 6_000, panicUses: 1, lastBreathMs: 3_000 },
-  },
-  expert: { startClockMs: 45_000, incrementMs: 2_000, assists: NO_ASSISTS },
-  custom: {
-    startClockMs: 90_000, incrementMs: 4_000,
-    assists: { panicMs: 6_000, panicUses: 1, lastBreathMs: 3_000, freezeMs: 10_000, freezeUses: 1, maxDebtMs: 20_000 },
-  },
-};
-
-/**
  * Heat: the risk side of playing fast. It rises when a seat keeps taking the clock to the wire and
  * falls when it plays calmly, and at the top it overheats — a short cooldown in which the seat's
  * time powers are unavailable.

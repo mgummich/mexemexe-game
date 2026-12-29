@@ -1,12 +1,9 @@
-//! Socket bookkeeping, rate-limit windows, Origin check, and proxy-aware IP resolution,
-//! matching `server/connections.ts`.
+//! Socket bookkeeping, rate-limit windows, Origin check, and proxy-aware IP resolution.
 
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv6Addr};
 use std::str::FromStr;
-
-pub const SOCK_OPEN: u8 = 1;
 
 pub trait Sock: Clone + Eq + Hash {
     fn is_open(&self) -> bool;
@@ -26,8 +23,7 @@ pub struct Counter {
 pub struct ConnState {
     pub code: Option<String>,
     pub seat: Option<usize>,
-    pub msg_count: usize,
-    pub window_start: i64,
+    pub flood: Counter,
     pub failed_joins: usize,
     pub resyncs: Counter,
     pub listings: Counter,
@@ -40,8 +36,7 @@ pub fn new_conn_state(now: i64, ip: &str) -> ConnState {
     ConnState {
         code: None,
         seat: None,
-        msg_count: 0,
-        window_start: now,
+        flood: Counter { count: 0, start: now },
         failed_joins: 0,
         resyncs: Counter { count: 0, start: now },
         listings: Counter { count: 0, start: now },
@@ -60,15 +55,15 @@ fn hit_window(c: &mut Counter, now: i64, max: usize, window_ms: i64) -> bool {
     c.count > max
 }
 
-fn hit_keyed_window(
+pub fn hit_address_window(
     map: &mut HashMap<String, Counter>,
-    key: &str,
+    ip: &str,
     now: i64,
     max: usize,
     window_ms: i64,
 ) -> bool {
     let c = map
-        .entry(key.to_owned())
+        .entry(ip.to_owned())
         .or_insert(Counter { count: 0, start: now });
     hit_window(c, now, max, window_ms)
 }
@@ -77,14 +72,16 @@ pub fn prune_counters(map: &mut HashMap<String, Counter>, now: i64, window_ms: i
     map.retain(|_, c| now - c.start <= window_ms);
 }
 
-pub fn hit_room_create_limit(
-    map: &mut HashMap<String, Counter>,
+/// Whether an address has already spent its window, without spending from it.
+pub fn address_window_spent(
+    map: &HashMap<String, Counter>,
     ip: &str,
     now: i64,
     max: usize,
     window_ms: i64,
 ) -> bool {
-    hit_keyed_window(map, ip, now, max, window_ms)
+    map.get(ip)
+        .is_some_and(|c| c.count >= max && now - c.start <= window_ms)
 }
 
 pub fn hit_resync_limit(state: &mut ConnState, now: i64, max: usize, window_ms: i64) -> bool {
@@ -136,12 +133,21 @@ fn strip_addr_port(candidate: &str) -> &str {
     candidate
 }
 
-pub fn client_ip(
-    remote_address: Option<&str>,
-    forwarded_for: Option<&str>,
-    trusted_hops: usize,
-) -> String {
-    let direct = remote_address.unwrap_or("unknown").to_owned();
+/// The form every per-address cap, budget and ban compares. IPv4-mapped IPv6 is the IPv4 address,
+/// and IPv6 is its /64: one customer holds that whole network and can switch address at will.
+pub fn address_key(ip: IpAddr) -> String {
+    match ip.to_canonical() {
+        IpAddr::V4(v4) => v4.to_string(),
+        IpAddr::V6(v6) => {
+            let [a, b, c, d, ..] = v6.segments();
+            format!("{}/64", Ipv6Addr::new(a, b, c, d, 0, 0, 0, 0))
+        }
+    }
+}
+
+/// The client's [`address_key`], read through `trusted_hops` proxies.
+pub fn client_ip(remote: IpAddr, forwarded_for: Option<&str>, trusted_hops: usize) -> String {
+    let direct = address_key(remote);
     if trusted_hops == 0 {
         return direct;
     }
@@ -158,11 +164,7 @@ pub fn client_ip(
     }
     let candidate = chain[chain.len() - trusted_hops];
     let bare = strip_addr_port(candidate);
-    if IpAddr::from_str(bare).is_ok() {
-        bare.to_owned()
-    } else {
-        direct
-    }
+    IpAddr::from_str(bare).map_or(direct, address_key)
 }
 
 pub fn reap_dead_sockets<S: Clone + Eq + Hash>(
@@ -274,10 +276,5 @@ pub fn close_room_sockets<S: Sock>(
 }
 
 pub fn hit_flood(state: &mut ConnState, now: i64, max_per_window: usize, window_ms: i64) -> bool {
-    if now - state.window_start > window_ms {
-        state.window_start = now;
-        state.msg_count = 0;
-    }
-    state.msg_count += 1;
-    state.msg_count > max_per_window
+    hit_window(&mut state.flood, now, max_per_window, window_ms)
 }

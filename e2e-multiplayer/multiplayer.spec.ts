@@ -36,9 +36,8 @@ const LEGAL_MELD_CARDS = ['diamonds-11-d0', 'diamonds-12-d0', 'diamonds-13-d0'];
 let server: TestServer;
 
 // Every test here builds its own rooms from scratch against its worker's own server, so nothing
-// in this file is ordered — running it parallel is what takes the CI job off the critical path
-// (it was ~16m serial, the longest job on every PR). Workers come from
-// playwright.multiplayer.config.ts; the lobby specs stay one-worker-per-file.
+// in this file is ordered — running it parallel (alongside lobby.spec.ts) takes the CI job off the
+// critical path. Workers come from playwright.multiplayer.config.ts.
 test.describe.configure({ mode: 'parallel' });
 
 test.beforeAll(async () => {
@@ -1307,6 +1306,18 @@ test('OD-03/OD-07/OD-13/OD-30: list a room, find it, join it from a card and fro
   });
   await invited.waitForFunction(() => window.__MEXE__.online?.seat() === 2, undefined, { timeout: 15_000 });
   expect(await invited.evaluate(() => window.__MEXE__.online!.code())).toBe(code);
+
+  // The link is still in the address bar, so a reload carries both it and the saved session. The
+  // tab must get its own seat back; a second one would leave a ghost no start can get past.
+  await invited.reload();
+  await invited.waitForFunction(() => window.__MEXE__?.ready === true, undefined, { timeout: 20_000 });
+  const [reloadX, reloadY] = toScreen(240, 254);
+  await invited.mouse.click(reloadX, reloadY);
+  await invited.waitForFunction(() => window.__MEXE__.online?.seat() === 2, undefined, { timeout: 15_000 });
+  await host.waitForFunction(
+    () => window.__MEXE__.online!.players().every((p) => p.connected), undefined, { timeout: 10_000 },
+  );
+  expect(await host.evaluate(() => window.__MEXE__.online!.players().length)).toBe(3);
 
   // OD-11/OD-13: every one of them now carries the room in local display history, which is what
   // the online home's CONTINUE is built from. Codes only — never the seat credential.

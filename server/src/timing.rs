@@ -1,4 +1,4 @@
-//! Timing domain and Speed Mode rules matching `src/game-state/timing.ts` and `server/speed-rules.ts`.
+//! Timing domain and online Speed Mode room helpers matching `src/game-state/timing.ts`.
 
 use crate::protocol::{is_time_attack, RoomSettings};
 
@@ -63,15 +63,6 @@ pub struct Assists {
     pub freeze_uses: i64,
     pub max_debt_ms: i64,
 }
-
-pub const NO_ASSISTS: Assists = Assists {
-    panic_ms: 0,
-    panic_uses: 0,
-    last_breath_ms: 0,
-    freeze_ms: 0,
-    freeze_uses: 0,
-    max_debt_ms: 0,
-};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AssistState {
@@ -162,7 +153,7 @@ pub fn spend_clock(clock_ms: i64, used_ms: i64, increment_ms: i64, debt_ms: i64)
 }
 
 // ---------------------------------------------------------------------------
-// Speed Mode room helpers (`server/speed-rules.ts`)
+// Speed Mode room helpers
 // ---------------------------------------------------------------------------
 
 pub fn assists_of(settings: &RoomSettings) -> Assists {

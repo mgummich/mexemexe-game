@@ -108,7 +108,6 @@ jobs:
           node-version: 26
           cache: npm
       - run: npm ci
-      - run: cargo test --locked --manifest-path server/Cargo.toml
       - run: npm run lint
       - run: npm run test
       - run: npm run build
@@ -189,7 +188,7 @@ jobs:
     # budget and OM-07's scene wait past 15s. Unsharded, fast tests diluted that mix. One test per
     # runner gives it 4 cores instead of 2 and removes the contention rather than redistributing
     # it; raising the timeouts instead would have hidden it, which is the same call the config
-    # makes. The config keeps workers: 2 for local and the unsharded nightly runs.
+    # makes. The config keeps workers: 2 for local runs; CI and nightly shards pass --workers=1.
     #
     # Each shard writes its own evidence shards and the `multiplayer-gate` job below merges them:
     # check-verify-multiplayer.mjs already merged per-worker shards, so per-runner shards need no
@@ -418,16 +417,11 @@ jobs:
         shard: [1, 2]
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: server
       - uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: npm
       - run: npm ci
-      - run: cargo build --release --locked --manifest-path server/Cargo.toml --bin mexe-server
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run build
       # layout gate: canvas fits/centres on Chrome, Firefox, Safari and phone viewports

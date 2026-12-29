@@ -1,12 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { headToHeadRecord, matchStoryKey, playerStats, summarizeMoveKey } from '../src/core/results-summary';
 import type { PlaylogSummary } from '../src/core/playlog';
-import { cardId } from '../src/rules/rules';
-import type { Card, Meld, Rank, Suit } from '../src/rules/types';
-
-function c(suit: Suit, rank: number, deckId = 0): Card {
-  return { id: cardId(suit, rank as Rank, deckId), deckId, suit, rank: rank as Rank, isJoker: false };
-}
+import type { Card, Meld } from '../src/rules/types';
+import { n as c } from './helpers/cards';
 
 function meld(id: string, cards: Card[]): Meld {
   return { id, cards };

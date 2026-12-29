@@ -1,4 +1,4 @@
-//! Casual FIFO matchmaking queue matching `server/matchmaking.ts`.
+//! Casual FIFO matchmaking queue.
 
 use crate::protocol::{QueueTarget, MAX_SEATS};
 
@@ -118,15 +118,7 @@ impl MatchQueue {
                     break;
                 }
                 let chosen: Vec<usize> = eligible_indices.into_iter().take(size).collect();
-                let mut group = Vec::with_capacity(size);
-                for &idx in &chosen {
-                    group.push(pool[idx].clone());
-                }
-                // Remove in reverse index order so earlier indices remain valid.
-                for &idx in chosen.iter().rev() {
-                    pool.remove(idx);
-                }
-                groups.push(group);
+                groups.push(take_at_indices(&mut pool, &chosen));
             }
         }
 
@@ -142,14 +134,7 @@ impl MatchQueue {
             }
             let take_n = any_indices.len().min(MAX_SEATS);
             let chosen: Vec<usize> = any_indices.into_iter().take(take_n).collect();
-            let mut group = Vec::with_capacity(take_n);
-            for &idx in &chosen {
-                group.push(pool[idx].clone());
-            }
-            for &idx in chosen.iter().rev() {
-                pool.remove(idx);
-            }
-            groups.push(group);
+            groups.push(take_at_indices(&mut pool, &chosen));
         }
 
         self.entries = pool;
@@ -160,4 +145,13 @@ impl MatchQueue {
         self.entries.extend(group);
         self.entries.sort_by_key(|e| e.joined_at);
     }
+}
+
+fn take_at_indices(pool: &mut Vec<QueueEntry>, chosen: &[usize]) -> Vec<QueueEntry> {
+    let group: Vec<QueueEntry> = chosen.iter().map(|&idx| pool[idx].clone()).collect();
+    // Remove in reverse index order so earlier indices remain valid.
+    for &idx in chosen.iter().rev() {
+        pool.remove(idx);
+    }
+    group
 }

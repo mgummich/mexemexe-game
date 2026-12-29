@@ -105,7 +105,7 @@ export interface Save {
 }
 
 export const DEFAULT_SETTINGS: Settings = { muted: false, sfxVolume: 80, musicVolume: 55, musicEnabled: false, musicContextAware: true, reducedMotion: false, locale: 'pt', largeText: false, helperMode: 'standard', batterySaver: false, aiDifficulty: 'smart', aiSpeed: 'normal', aiExplain: 'simple', timerTickSound: true, haptics: true, speedMode: 'off', blitzTurnMs: 9_000, blitzPanic: true, blitzLastBreath: true, commitPlay: false };
-const HELPER_MODES: readonly HelperMode[] = ['beginner', 'standard', 'expert'];
+export const HELPER_MODES: readonly HelperMode[] = ['beginner', 'standard', 'expert'];
 const SPEED_MODES: readonly Settings['speedMode'][] = ['off', 'easy', 'medium', 'hard', 'expert', 'custom', 'tempo'];
 const LOCALES: readonly Locale[] = ['pt', 'en'];
 

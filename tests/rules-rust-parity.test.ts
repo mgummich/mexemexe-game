@@ -36,6 +36,7 @@ import {
   buildView,
   DEFAULT_ROOM_SETTINGS,
   MAX_NAME_LENGTH,
+  NOT_NAME_CHARS,
   normalizeRoomSettings,
   parseClientMessage,
   PROTOCOL_VERSION,
@@ -61,7 +62,7 @@ function tsDisplayName(name: string, seat: number): string {
   const sanitized = Array.from(
     name
       .normalize('NFC')
-      .replace(/[^\p{L}\p{N} ]/gu, '')
+      .replace(NOT_NAME_CHARS, '')
       .replace(/\s+/g, ' ')
       .trim(),
   )
@@ -163,6 +164,8 @@ describe('RS-01 TypeScript <-> Rust differential parity', () => {
       ['abcdefghijk lm', 0], // space landing on 12th char after trim
       ['   ', 1],
       ['漢字プレイヤー123', 0],
+      ['\u3164\u115F\u1160\uFFA0', 1], // Hangul fillers: letters that draw nothing -> Player 2
+      ['An\u3164a 한글', 0],
     ];
     for (const [name, seat] of cases) {
       const rust = await oracle.call<{ name: string }>({ op: 'displayName', name, seat });

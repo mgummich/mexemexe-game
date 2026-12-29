@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { isOffline, onConnectivityChange } from '../src/core/pwa';
+import { fakeTarget } from './helpers/dom';
 import { localeKeys, setLocale, t } from '../src/localization/i18n';
 
 describe('isOffline', () => {
@@ -17,27 +18,8 @@ describe('isOffline', () => {
 });
 
 describe('onConnectivityChange', () => {
-  /** Minimal addEventListener/removeEventListener stub standing in for `window`. */
-  function fakeTarget(): {
-    target: { addEventListener: (t: string, fn: () => void) => void; removeEventListener: (t: string, fn: () => void) => void };
-    fire: (type: 'online' | 'offline') => void;
-  } {
-    const handlers = new Map<string, Set<() => void>>();
-    const target = {
-      addEventListener: (type: string, fn: () => void) => {
-        let set = handlers.get(type);
-        if (!set) { set = new Set(); handlers.set(type, set); }
-        set.add(fn);
-      },
-      removeEventListener: (type: string, fn: () => void) => {
-        handlers.get(type)?.delete(fn);
-      },
-    };
-    return { target, fire: (type) => handlers.get(type)?.forEach((fn) => fn()) };
-  }
-
   it('fires true on offline and false on online', () => {
-    const { target, fire } = fakeTarget();
+    const { target, fire } = fakeTarget<'online' | 'offline'>();
     const seen: boolean[] = [];
     onConnectivityChange((offline) => seen.push(offline), target);
     fire('offline');

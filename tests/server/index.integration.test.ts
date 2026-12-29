@@ -1,17 +1,16 @@
 /**
- * Integration tests for `server/index.ts` — the message wiring, the caps and the socket/seat
- * ownership paths that `rooms.test.ts` and `connections.test.ts` cannot reach because
- * `server/index.ts` starts a real server at import time.
+ * Black-box wire integration tests against the `mexe-server` binary — transport framing,
+ * admission caps, HTTP endpoints, and socket/seat ownership over real TCP/WebSocket connections.
  *
  * Raw `ws` clients against the real process, not Playwright: a hostile or malformed frame is
  * exactly what a browser client can never send, and spawning the server is ~1s versus a browser
- * context per client. Phase 18.
+ * context per client.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PROTOCOL_VERSION } from '../../src/net/protocol';
 import { freePort, allSeatsReady, Client, health, quiescedHealth, startServer, stopServer, type Server } from './harness';
 
-describe('server/index.ts protocol and ownership (Phase 18)', () => {
+describe('mexe-server wire protocol and ownership', () => {
   let PORT = 0;
   let server: Server;
 

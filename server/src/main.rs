@@ -6,7 +6,7 @@ use std::fs;
 use std::future::Future;
 use std::hash::{Hash, Hasher};
 use std::io::{ErrorKind, Read, Write};
-use std::net::{IpAddr, SocketAddr, TcpStream};
+use std::net::{SocketAddr, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -267,15 +267,6 @@ fn metrics_allowed(config: &Config, auth_header: Option<&HeaderValue>) -> bool {
     constant_time_eq(header_bytes, expected.as_bytes())
 }
 
-fn normalize_peer_ip(ip: IpAddr) -> String {
-    match ip {
-        IpAddr::V4(v4) => v4.to_string(),
-        IpAddr::V6(v6) => v6
-            .to_ipv4_mapped()
-            .map_or_else(|| v6.to_string(), |v4| v4.to_string()),
-    }
-}
-
 fn is_benign_disconnect_error(msg: &str) -> bool {
     let lower = msg.to_ascii_lowercase();
     lower.contains("connection reset")
@@ -434,8 +425,8 @@ async fn handle_request(shared: Arc<SharedState>, peer_addr: SocketAddr, req: Re
         let origin = parts
             .headers
             .get(header::ORIGIN)
-            .and_then(|v| v.to_str().ok());
-        let allowed = shared.app.lock().unwrap().verify_origin(origin);
+            .map(|v| String::from_utf8_lossy(v.as_bytes()));
+        let allowed = shared.app.lock().unwrap().verify_origin(origin.as_deref());
         if !allowed {
             return StatusCode::UNAUTHORIZED.into_response();
         }
@@ -450,9 +441,8 @@ async fn handle_request(shared: Arc<SharedState>, peer_addr: SocketAddr, req: Re
                     .map(|v| String::from_utf8_lossy(v.as_bytes()))
                     .collect();
                 let xff = (!xff_vals.is_empty()).then(|| xff_vals.join(", "));
-                let remote_ip = normalize_peer_ip(peer_addr.ip());
                 let ip = client_ip(
-                    Some(&remote_ip),
+                    peer_addr.ip(),
                     xff.as_deref(),
                     shared.config.trusted_proxy_hops,
                 );
@@ -667,45 +657,23 @@ async fn async_main(config: Config) {
     });
 
     let stop_timers = Arc::new(Notify::new());
-
-    let sweep_shared = Arc::clone(&shared);
-    let sweep_stop = Arc::clone(&stop_timers);
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_millis(SWEEP_INTERVAL_MS));
-        interval.tick().await;
-        loop {
-            tokio::select! {
-                _ = sweep_stop.notified() => break,
-                _ = interval.tick() => sweep_shared.app.lock().unwrap().sweep(),
+    let spawn_periodic = |period_ms: u64, tick: fn(&mut ServerApp<LiveSock>)| {
+        let shared = Arc::clone(&shared);
+        let stop = Arc::clone(&stop_timers);
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(Duration::from_millis(period_ms));
+            interval.tick().await;
+            loop {
+                tokio::select! {
+                    _ = stop.notified() => break,
+                    _ = interval.tick() => tick(&mut shared.app.lock().unwrap()),
+                }
             }
-        }
-    });
-
-    let hb_shared = Arc::clone(&shared);
-    let hb_stop = Arc::clone(&stop_timers);
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_millis(HEARTBEAT_INTERVAL_MS));
-        interval.tick().await;
-        loop {
-            tokio::select! {
-                _ = hb_stop.notified() => break,
-                _ = interval.tick() => hb_shared.app.lock().unwrap().heartbeat(),
-            }
-        }
-    });
-
-    let tick_shared = Arc::clone(&shared);
-    let tick_stop = Arc::clone(&stop_timers);
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_millis(TURN_TICK_MS));
-        interval.tick().await;
-        loop {
-            tokio::select! {
-                _ = tick_stop.notified() => break,
-                _ = interval.tick() => tick_shared.app.lock().unwrap().tick_turns(None),
-            }
-        }
-    });
+        });
+    };
+    spawn_periodic(SWEEP_INTERVAL_MS, ServerApp::sweep);
+    spawn_periodic(HEARTBEAT_INTERVAL_MS, ServerApp::heartbeat);
+    spawn_periodic(TURN_TICK_MS, |app| app.tick_turns(None));
 
     serve_http(listener, Arc::clone(&shared), async {
         let sig = wait_for_shutdown_signal().await;

@@ -122,7 +122,7 @@ instead. That is usually the smaller, better change.
 | GQA-10 | Timer | race / softlock | `server/tests/server_unit.rs` — DONE vs deadline, duplicate tick, disconnect grace, post-finish clock, all on a fake clock | integration | Covered |
 | GQA-11 | Duplicate input | action processed twice | `server/tests/server_unit.rs` double submit, `queue.integration.test.ts` duplicate join, `public-rooms.test.ts` double leave; nightly traced multiplayer for the UI double-click class | server + E2E (nightly) | Covered |
 | GQA-12 | Persistence | restored state differs | `tests/persistence.test.ts` (round-trip, corrupt saves, versioning), `tests/lifecycle.test.ts`, `tests/property/serialization.property.test.ts` (round-trip and refusal over generated states — where the out-of-range active seat was found) | integration + property | Covered |
-| GQA-13 | Compatibility | unusable on a target platform | `e2e-cross/` on 8 device/engine profiles; multiplayer lobby on Firefox + WebKit (nightly) | E2E | Covered |
+| GQA-13 | Compatibility | unusable on a target platform | `e2e-cross/` on 10 device/engine profiles; multiplayer lobby on Firefox + WebKit (nightly) | E2E | Covered |
 | GQA-14 | PWA/offline | expected offline flow unavailable | `e2e-pwa/offline.spec.ts`, `update.spec.ts`, `tests/pwa.test.ts` | E2E + unit | Covered |
 | GQA-15 | Player feedback | player cannot understand state | `tests/invalid-detail.test.ts`, `objective.test.ts`, `results-summary.test.ts`; `e2e` blocked-FEITO / reason-badge journeys. Comprehension itself is manual | unit + E2E + manual | Partial (by design) |
 | GQA-16 | Full match | emergent integration failure | `tests/probes.test.ts` (40 seeded full matches), `server/tests/server_unit.rs` (`lobby_soak`, 10 seeds × 1200 steps), `e2e-multiplayer` real 2/3/4P matches | simulation + E2E | Covered |
@@ -264,7 +264,7 @@ as orders of magnitude, not deadlines — nothing in the repo asserts them.
 | `npm run screenshot` | build + the browser journey/perf suite | minutes |
 | `npm run verify:multiplayer:chromium` | build + two-plus real clients | minutes |
 | `npm run verify:multiplayer` | the same on three engines | ~18 min — nightly, not per PR |
-| `npm run verify:cross` | build + 8 device/engine layout profiles | minutes |
+| `npm run verify:cross` | build + 10 device/engine layout profiles | minutes |
 | `npm run verify:visual` | build + the six pixel baselines | ~30s |
 | `npm run test:mutation` | 1521 mutants over the six core modules and the two wire-contract modules, six concurrent vitest sandboxes | ~2 h — weekly, or on demand |
 
@@ -744,10 +744,10 @@ Two halves run together:
 
 1. **In-process Rust unit & soak suites** (`cargo test --locked --manifest-path server/Cargo.toml`,
    in `server/tests/server_unit.rs` and `server/src/*.rs`): room lifecycle, seat/ready/start,
-   legal and rejected turns, double submit, reconnect, sweep, server turn clocks on a fake
-   clock (Mexe bonus, DONE-vs-deadline, reconnect grace, missed-turn limit, Speed clocks),
-   connection registry and flood/cap budgets, matchmaking policy, config validation, redacting
-   logger canaries, crash-replay scrubbing, and `lobby_soak` (10 seeds × 1200 deterministic
+   legal and rejected turns, double submit, reconnect, sweep, room limit, idle lobbies, server turn
+   clocks on a fake clock (Panic, Last Breath, Mexe bonus, DONE-vs-deadline, reconnect grace, missed-turn limit, Speed clocks),
+   connection registry and flood/cap/guess budgets, matchmaking policy, config validation, redacting
+   logger canaries, room-crash containment, and `lobby_soak` (10 seeds × 1200 deterministic
    random-walk steps against `RoomManager`, re-checking every room invariant after each step).
 2. **Differential parity & live WebSocket wire suites** (`tests/rules-rust-parity.test.ts` +
    `tests/server/*.ts`): `rules-rust-parity.test.ts` locks UTF-16 `fnv1a`, Mulberry32 `SeededRng`,
@@ -762,7 +762,7 @@ These also run as part of `npm run test`.
 
 ## Lint — `npm run lint`
 
-ESLint over `src tests e2e e2e-cross e2e-multiplayer e2e-pwa`, `tsc --noEmit`, and
+ESLint over `src tests e2e e2e-cross e2e-multiplayer e2e-pwa scripts`, `tsc --noEmit`, and
 `cargo clippy --manifest-path server/Cargo.toml --all-targets -- -D warnings`.
 
 ## Browser suites (Playwright)
@@ -1078,8 +1078,8 @@ unsharded time — `OP-16` 46.2s → 1.6m, `OD-28/OD-29` 2.4m → 3.1m — which
 `OD-28/OD-29` past its 180s budget and `OM-07`'s scene wait past 15s. That is
 the contention the config already documents, concentrated rather than relieved.
 One test per runner gives it 4 cores instead of 2; raising the timeouts would
-have hidden it. The config keeps `workers: 2` for local and the unsharded
-nightly runs. The shard count is a tuning knob, not a constant. The PWA and
+have hidden it. The config keeps `workers: 2` for local runs, while CI and
+nightly shards pass `--workers=1`. The shard count is a tuning knob, not a constant. The PWA and
 screenshot jobs are Chromium-only too — they drive the service-worker lifecycle
 and rendering, not cross-engine layout, which the cross job (all three engines)
 covers. Failures upload `test-results/` and the relevant log as artifacts.
@@ -1210,28 +1210,16 @@ Answer these in order; each one is already decided above.
 
 Then name it for the failure it catches — *rejects a stale client revision*, not
 *test submitTurn* — and assert the contract (`ok`, the reason code, the
-conserved id set), not a snapshot of everything the call returned.
+conserved id set, or `expectCardConservation` from `tests/helpers/invariants.ts`
+when cards move), not a snapshot of everything the call returned:
 
-- Re-read the admission rule above first. Strengthening an existing test beats
-  adding one.
-- Rules or draft behaviour: a case in `tests/rules.test.ts` or
-  `tests/draft.test.ts`. If it can be written as a pure function, it belongs in
-  a unit test, not in Playwright.
-- Anything that moves cards between hand, table and draw pile: assert through
-  `expectCardConservation` from `tests/helpers/invariants.ts` instead of a new
-  bespoke count.
-- Layout or interaction maths: extract the decision into a pure module under
-  `src/table` / `src/ui` (as `tap-destination.ts` was) and unit-test that —
-  importing a Phaser scene in the node environment throws.
-- Anything visual: add a `?showcase=` state in `src/demo/showcase.ts` and a
-  capture in `e2e/screenshot.spec.ts`; the check script expects every declared
-  screenshot to exist.
-- Protocol or server behaviour: `tests/server/`, plus a flow in
-  `e2e-multiplayer/` if two clients must observe each other. Prefer the server
-  test — it is deterministic, it takes milliseconds, and it can drive a fake
-  clock.
-- Offline or update behaviour: `e2e-pwa/`, which is the only place the real
-  service worker lifecycle runs.
+- Layout or interaction maths: extract pure helpers under `src/table` / `src/ui`
+  (as `src/table/tap-destination.ts` does) and unit-test them in Node rather than importing a Phaser scene.
+- Visual states: add a `?showcase=` state in `src/demo/showcase.ts` and a capture in
+  `e2e/screenshot.spec.ts` (`scripts/check-verify.mjs` asserts every declared screenshot exists).
+- Protocol/server vs offline/PWA: prefer deterministic `server/tests/server_unit.rs` /
+  `tests/server/` for room and wire rules, `e2e-multiplayer/` when two real clients must
+  observe each other, and `e2e-pwa/` for the real service-worker lifecycle.
 
 ## Speed Modes coverage (Phase 29 matrix)
 

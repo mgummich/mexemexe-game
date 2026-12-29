@@ -11,7 +11,7 @@
 import net, { type Socket } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
-import { freePort, Client, health, quiescedHealth, startServer, stopServer, type Server } from './harness';
+import { allSeatsReady, freePort, Client, health, quiescedHealth, startServer, stopServer, type Server } from './harness';
 
 /** Create a room and return its code plus the session token, from a fresh socket. */
 async function createRoom(port: number, name: string): Promise<{ client: Client; code: string; token: string }> {
@@ -29,10 +29,7 @@ async function startedMatch(port: number, tag: string): Promise<{ host: Client; 
   await guest.next('room_joined');
   host.send({ type: 'ready', ready: true });
   guest.send({ type: 'ready', ready: true });
-  await host.until(
-    (msgs) => msgs.some((m) => m.type === 'room_state' && m.players.length === 2 && m.players.every((p) => p.ready)),
-    'both seats ready',
-  );
+  await allSeatsReady(host);
   host.send({ type: 'start_game' });
   await host.next('game_started');
   await guest.next('game_started');

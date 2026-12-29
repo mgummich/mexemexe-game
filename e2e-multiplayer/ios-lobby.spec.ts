@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   OUT_DIR, attachClientContexts, consoleErrorsOf, freePort, newPhoneClient, shot, startTestServer, type TestServer,
+  createLobbyRoom as createRoom, joinLobbyRoom as joinRoom, lobbyRows as rows, occupiedLobbyRows as occupied,
+  waitForLobbySeats as waitForSeats,
 } from './harness';
 
 /**
@@ -46,45 +48,6 @@ test.afterAll(async () => {
     JSON.stringify({ ...evidence, screenshots, serverStderr: server.stderr.filter((l) => l.trim().length > 0) }, null, 2),
   );
 });
-
-interface SeatRow {
-  seat: number;
-  name: string;
-  you: boolean;
-  host: boolean;
-  status: 'empty' | 'waiting' | 'ready' | 'offline';
-  wins: number;
-}
-
-const rows = (p: Page): Promise<SeatRow[]> =>
-  p.evaluate(() => window.__MEXE__.online!.lobbySeats!() as SeatRow[]);
-const occupied = async (p: Page): Promise<SeatRow[]> => (await rows(p)).filter((r) => r.status !== 'empty');
-
-async function createRoom(page: Page, name: string): Promise<string> {
-  await page.evaluate((n) => window.__MEXE__.online!.createRoom(n), name);
-  await page.waitForFunction(() => window.__MEXE__.online?.code() !== null, undefined, { timeout: 10_000 });
-  return (await page.evaluate(() => window.__MEXE__.online!.code()))!;
-}
-
-async function joinRoom(page: Page, code: string, name: string, seat: number): Promise<void> {
-  await page.evaluate(([c, n]) => window.__MEXE__.online!.joinRoom(c as string, n as string), [code, name]);
-  await page.waitForFunction((s) => window.__MEXE__.online?.seat() === s, seat, { timeout: 10_000 });
-}
-
-async function waitForSeats(pages: Page[], seats: number[]): Promise<void> {
-  for (const p of pages) {
-    await p.waitForFunction(
-      (want) => {
-        const drawn = (window.__MEXE__.online?.lobbySeats?.() ?? [])
-          .filter((r) => r.status !== 'empty')
-          .map((r) => r.seat);
-        return JSON.stringify(drawn) === JSON.stringify(want);
-      },
-      seats,
-      { timeout: 15_000 },
-    );
-  }
-}
 
 /** Every rendered seat row must fit inside the live canvas, in whichever world is up. */
 async function assertRowsOnScreen(page: Page): Promise<void> {

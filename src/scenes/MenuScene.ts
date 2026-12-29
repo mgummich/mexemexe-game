@@ -6,6 +6,7 @@ import { bus } from '../core/events';
 import { isOffline, onConnectivityChange } from '../core/pwa';
 import { openRulesPanel } from '../ui/rules-panel';
 import { openSettingsPanel } from '../ui/settings-panel';
+import { AI_LINEUP } from '../ui/ai-style';
 import { coverBackground, cx, cy, panelW, vy, woodPanel } from '../ui/menu-layout';
 import { view } from '../ui/viewport';
 import { gotoScene, label, PixelButton } from '../ui/widgets';
@@ -73,16 +74,10 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private startGame(count: number): void {
-    const all = [
-      { name: 'Dona Cida', personality: 'cida' as const },
-      { name: 'Juninho', personality: 'juninho' as const },
-      { name: 'Bia', personality: 'bia' as const },
-      { name: 'Seu Zé', personality: 'ze' as const },
-    ];
     // e2e/showcase hook: ?ai=<personality> forces the single opponent in a 2-player showcase
     // game, so per-personality captures don't all default to Dona Cida.
-    const forced = count === 2 ? all.find((a) => a.personality === new URLSearchParams(location.search).get('ai')) : undefined;
-    const ais = forced ? [forced] : all.slice(0, count - 1);
+    const forced = count === 2 ? AI_LINEUP.find((a) => a.personality === new URLSearchParams(location.search).get('ai')) : undefined;
+    const ais = forced ? [forced] : AI_LINEUP.slice(0, count - 1);
     this.scene.start('game', {
       seed: urlSeed(),
       players: [{ name: t('menu.you'), isAi: false }, ...ais.map((a) => ({ name: a.name, isAi: true, personality: a.personality }))],

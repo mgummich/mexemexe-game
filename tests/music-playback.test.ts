@@ -1,19 +1,5 @@
 import { describe, expect, it, beforeAll, beforeEach } from 'vitest';
-
-/** Minimal in-memory Storage stand-in — the settings singleton reads localStorage at import time. */
-function memoryStorage(): Storage {
-  const data = new Map<string, string>();
-  return {
-    getItem: (k: string) => (data.has(k) ? data.get(k)! : null),
-    setItem: (k: string, v: string) => void data.set(k, v),
-    removeItem: (k: string) => void data.delete(k),
-    clear: () => data.clear(),
-    key: () => null,
-    get length() {
-      return data.size;
-    },
-  } as Storage;
-}
+import { memoryStorage } from './helpers/dom';
 
 /** Stand-in for HTMLAudioElement: enough surface for music.ts (src/volume/play/pause/listeners). */
 class FakeAudio {

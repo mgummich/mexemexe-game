@@ -153,7 +153,6 @@ export const CONTROL_H = {
   compact: { fine: 16, touch: 24 },
 } as const;
 
-/** Height for a control of `kind` on the current pointer type. */
 /** How far a caption may shrink to stay on its plate before shrinking stops helping. Below this
  * the text is unreadable, so the remainder is allowed to overhang instead — a visibly too-long
  * label is a reportable layout bug; an unreadable one just looks broken. */

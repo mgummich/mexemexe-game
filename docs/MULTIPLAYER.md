@@ -37,8 +37,8 @@ accounts, ranking, chat, or cosmetics sync. The game labels the entry point
 - **Opponent avatars are the generic player icon** — there are no accounts, so
   there is no avatar to show.
 - **Abuse controls are budgets, not protection from a determined attacker** —
-  message rate, failed joins and `resync` are budgeted per connection; sockets
-  and room creation are budgeted per client address (and behind a proxy that
+  message rate and `resync` are budgeted per connection; sockets, room creation
+  and failed joins are budgeted per client address (and behind a proxy that
   address is only trustworthy once `MEXE_TRUSTED_PROXY_HOPS` says so). Enough to
   stop a looping client or a create-and-drop loop, not a connection farm. See §9.
 - **A seat disconnected past the room's reconnect grace is played for you**:
@@ -180,6 +180,11 @@ sanitizes it to the code alphabet, and sends an ordinary `join_room` once the
 socket opens — the server validates it exactly as it does a typed code. Sharing
 uses the Web Share API where the browser has one, with clipboard copy as the
 universal fallback.
+
+A tab that still holds a session token reclaims that session first: the join waits
+for the server's answer and is sent only on `invalid_token`. Joining straight away
+would seat a reloaded tab a second time in its own room, leaving a disconnected
+ghost that keeps the match from starting.
 
 **Recent rooms** are local display history: `mexe.online.recent` in
 `localStorage`, at most `MAX_RECENT_ROOMS` entries of `{ code, host, at }`, aged
@@ -785,14 +790,23 @@ looping: the authoritative snapshot is the best state available either way.
 The server pings every socket every 15s and terminates one that has not ponged
 by the next probe, so a half-open connection releases its seat instead of
 holding it until TCP gives up. That includes a peer that stopped reading while a
-send to it is blocked. Inbound frames are capped at 16 KiB
-(`maxPayload`) so an oversized payload is dropped before `JSON.parse`.
+send to it is blocked. The client watches the other direction: it pings every 20s, and
+when nothing at all arrived since the last ping it abandons the socket and starts
+the reconnect schedule, because a browser can hold a dead socket open for minutes.
+Inbound frames are capped at 16 KiB
+(`MAX_PAYLOAD_BYTES` in `server/src/main.rs`) so an oversized payload is closed with `1009` before JSON parsing.
 
 If the seat whose turn it is has been disconnected past the grace window and at
 least one other seat is still connected, the server plays that seat's only
 always-legal move — draw and end turn — so the remaining players are not stuck
 on a board that can never advance. It never melds on a player's behalf. A room
 with nobody connected is left to the sweep instead.
+
+A lobby has no turn timer, so the sweep closes one that nobody has used for
+`MEXE_IDLE_TIMEOUT_MS` even while a tab is still connected; its sockets are told
+`room_closed`. Joining, reconnecting, readying, changing terms or visibility, and
+reacting all count as use. Pings do not. A running match is never closed this way
+while a player is connected.
 
 ## 7b. Room settings and the turn timer
 
@@ -950,7 +964,8 @@ validation), deal prediction (OS CSPRNG shuffle, no seed).
 
 Resource abuse is bounded rather than solved. The controls, smallest first:
 a per-connection message-rate guard closes a looping client (`1008`); ten
-failed room-code lookups close the guessing connection; room creation is
+failed room-code lookups are allowed per connection and thirty per source per minute,
+after which joins are refused with `rate_limited` before any lookup; room creation is
 budgeted per source per minute (`MEXE_MAX_ROOM_CREATES_PER_IP`, refused with
 `room_create_limit`), and entering the matchmaking queue spends the same budget
 (refused with `rate_limited`) because a formed group allocates a room, which is what stops a create-then-drop loop parking rooms
@@ -1118,10 +1133,9 @@ Files:
 - `server/src/main.rs` — the Rust WebSocket server process entrypoint (HTTP `/health` and
   `/metrics`, `axum` WebSocket upgrade, intervals, signals, `--healthcheck` probe, tracking allocator).
 - `server/src/app.rs` — `ServerApp`: constructible protocol dispatcher,
-  broadcaster, matchmaking coordinator, rate-limit owner, and bounded privacy-scrubbed
-  crash-replay ring.
-- `server/src/match_ledger.rs` — per-match action recorder for public round stats and
-  name-scrubbed `Replay` capture on `room_crashed`.
+  broadcaster, matchmaking coordinator and rate-limit owner.
+- `server/src/match_ledger.rs` — per-match public round stats, and the bounded room feed and
+  match history.
 - `server/src/seat.rs` — one chair: its fields, how it starts life, when it is absent.
 - `server/src/rooms.rs` — `RoomManager`: room lifecycle, seat/ready state, seed
   generation, turn validation and application, reconnect, sweep, and
@@ -1137,7 +1151,7 @@ Files:
 - `server/src/log.rs` — level-gated structured logging with redaction enforced at
   the logger, not at call sites.
 - `server/src/metrics.rs` — aggregate Prometheus counters, no per-player series.
-- `server/src/{rules,protocol,timing,replay,rng,hash,display_name}.rs` — native Rust
+- `server/src/{rules,protocol,timing,rng,hash,display_name}.rs` — native Rust
   mirrors of the shared domain/wire rules, verified against TypeScript by
   `tests/rules-rust-parity.test.ts` (`server/examples/parity_oracle.rs`).
 

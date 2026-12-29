@@ -60,7 +60,7 @@ export class DraftEditor {
   }
 
   getDraft(): DraftState {
-    return { melds: cloneMelds(this.melds), handCardsPlayed: [...this.handCardsPlayed] };
+    return this.snapshot();
   }
 
   /** Active player's hand minus cards already placed on the draft table. */

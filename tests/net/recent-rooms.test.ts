@@ -7,28 +7,14 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { forgetRoom, MAX_RECENT_ROOMS, readRecentRooms, rememberRoom } from '../../src/net/client';
+import { memoryStorage } from '../helpers/dom';
 
 const RECENT_KEY = 'mexe.online.recent';
 const HOUR = 60 * 60 * 1000;
 
-/** Minimal in-memory Storage, because the suite runs in `node` with no DOM. */
-function fakeStorage(): Storage {
-  const map = new Map<string, string>();
-  return {
-    get length() {
-      return map.size;
-    },
-    clear: () => map.clear(),
-    getItem: (k: string) => map.get(k) ?? null,
-    key: (i: number) => [...map.keys()][i] ?? null,
-    removeItem: (k: string) => void map.delete(k),
-    setItem: (k: string, v: string) => void map.set(k, v),
-  } as Storage;
-}
-
 describe('OD recent rooms', () => {
   beforeEach(() => {
-    Object.defineProperty(globalThis, 'localStorage', { value: fakeStorage(), configurable: true });
+    Object.defineProperty(globalThis, 'localStorage', { value: memoryStorage(), configurable: true });
   });
   afterEach(() => {
     Reflect.deleteProperty(globalThis, 'localStorage');

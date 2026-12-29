@@ -237,11 +237,6 @@ impl MeldAnalysis {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RulesErrorCode {
-    CorruptSave,
-    UnsupportedSaveVersion,
-    CorruptReplay,
-    UnsupportedReplayVersion,
-    ReplayDiverged,
     BadPlayerCount,
     DeckTooSmall,
     IllegalConfirm,
@@ -454,27 +449,10 @@ fn analyze_run(cards: &[Card]) -> MeldAnalysis {
         .collect();
 
     for mode in ACE_MODES {
-        let values: Vec<i32> = naturals
-            .iter()
-            .map(|c| {
-                let r = i32::from(c.rank.unwrap_or(0));
-                if r == 1 && mode.high { 14 } else { r }
-            })
-            .collect();
-        if values.iter().any(|&v| v < mode.bounds_low || v > mode.bounds_high) {
+        let Some((values, unique, low_start, high_start)) = ace_mode_window(&naturals, n, mode)
+        else {
             continue;
-        }
-        let unique: HashSet<i32> = values.iter().copied().collect();
-        if unique.len() != values.len() {
-            continue;
-        }
-        let min = *values.iter().min().unwrap();
-        let max = *values.iter().max().unwrap();
-        let low_start = mode.bounds_low.max(max - n + 1);
-        let high_start = min.min(mode.bounds_high - n + 1);
-        if low_start > high_start {
-            continue;
-        }
+        };
 
         let mut start = low_start;
         for candidate in low_start..=high_start {
@@ -613,10 +591,6 @@ pub fn analyze_meld(cards: &[Card]) -> MeldAnalysis {
     }
 }
 
-pub fn validate_table(melds: &[Meld]) -> bool {
-    get_invalid_meld_reasons(melds).is_empty()
-}
-
 pub fn get_invalid_meld_reasons(melds: &[Meld]) -> Vec<MeldReason> {
     let mut out = Vec::new();
     let mut seen_card_ids: HashSet<&str> = HashSet::new();
@@ -680,22 +654,15 @@ pub fn draft_from_card_ids(
 pub fn can_confirm_turn(state: &GameState, draft: &DraftState) -> ConfirmResult {
     let mut reasons: Vec<ReasonCode> = Vec::new();
     let draft_cards: Vec<&Card> = draft.melds.iter().flat_map(|m| m.cards.iter()).collect();
-    let mut draft_count: HashMap<&str, usize> = HashMap::with_capacity(draft_cards.len());
-    // Preserve insertion order for duplicate detection just like JS Map.
-    let mut ordered_keys: Vec<&str> = Vec::with_capacity(draft_cards.len());
+    let mut draft_ids: HashSet<&str> = HashSet::with_capacity(draft_cards.len());
+    let mut has_dup = false;
     for c in &draft_cards {
-        let entry = draft_count.entry(c.id.as_str()).or_insert_with(|| {
-            ordered_keys.push(c.id.as_str());
-            0
-        });
-        *entry += 1;
-    }
-
-    for k in ordered_keys {
-        if draft_count[k] > 1 {
-            reasons.push(ReasonCode::DuplicateCard);
-            break;
+        if !draft_ids.insert(c.id.as_str()) {
+            has_dup = true;
         }
+    }
+    if has_dup {
+        reasons.push(ReasonCode::DuplicateCard);
     }
 
     let table_ids: Vec<&str> = state
@@ -715,7 +682,7 @@ pub fn can_confirm_turn(state: &GameState, draft: &DraftState) -> ConfirmResult 
     }
 
     for id in &table_ids {
-        if !draft_count.contains_key(id) {
+        if !draft_ids.contains(id) {
             reasons.push(ReasonCode::CardMissing);
             break;
         }
@@ -768,32 +735,36 @@ fn fallback_sort(cards: &[Card]) -> Vec<Card> {
     out
 }
 
-fn run_ace_mode(naturals: &[&Card], n: i32) -> Option<AceMode> {
-    for mode in ACE_MODES {
-        let values: Vec<i32> = naturals
-            .iter()
-            .map(|c| {
-                let r = i32::from(c.rank.unwrap_or(0));
-                if r == 1 && mode.high { 14 } else { r }
-            })
-            .collect();
-        if values.iter().any(|&v| v < mode.bounds_low || v > mode.bounds_high) {
-            continue;
-        }
-        let unique: HashSet<i32> = values.iter().copied().collect();
-        if unique.len() != values.len() {
-            continue;
-        }
-        let min = *values.iter().min()?;
-        let max = *values.iter().max()?;
-        let low_start = mode.bounds_low.max(max - n + 1);
-        let high_start = min.min(mode.bounds_high - n + 1);
-        if low_start > high_start {
-            continue;
-        }
-        return Some(mode);
+fn ace_mode_window(
+    naturals: &[&Card],
+    n: i32,
+    mode: AceMode,
+) -> Option<(Vec<i32>, HashSet<i32>, i32, i32)> {
+    let values: Vec<i32> = naturals
+        .iter()
+        .map(|c| {
+            let r = i32::from(c.rank.unwrap_or(0));
+            if r == 1 && mode.high { 14 } else { r }
+        })
+        .collect();
+    if values.iter().any(|&v| v < mode.bounds_low || v > mode.bounds_high) {
+        return None;
     }
-    None
+    let unique: HashSet<i32> = values.iter().copied().collect();
+    if unique.len() != values.len() {
+        return None;
+    }
+    let min = *values.iter().min()?;
+    let max = *values.iter().max()?;
+    let low_start = mode.bounds_low.max(max - n + 1);
+    let high_start = min.min(mode.bounds_high - n + 1);
+    (low_start <= high_start).then_some((values, unique, low_start, high_start))
+}
+
+fn run_ace_mode(naturals: &[&Card], n: i32) -> Option<AceMode> {
+    ACE_MODES
+        .into_iter()
+        .find(|&mode| ace_mode_window(naturals, n, mode).is_some())
 }
 
 pub fn sort_meld_cards(cards: &[Card]) -> Vec<Card> {
@@ -885,9 +856,13 @@ pub fn apply_confirmed_turn(state: &GameState, draft: &DraftState) -> Result<Gam
 }
 
 fn fewest_cards_winner(state: &GameState) -> String {
-    let mut sorted: Vec<&PlayerState> = state.players.iter().collect();
-    sorted.sort_by_key(|p| p.hand.len());
-    sorted[0].id.clone()
+    state
+        .players
+        .iter()
+        .min_by_key(|p| p.hand.len())
+        .expect("at least one player")
+        .id
+        .clone()
 }
 
 pub fn draw_and_end_turn(state: &GameState) -> GameState {

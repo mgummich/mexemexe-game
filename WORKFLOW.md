@@ -62,8 +62,8 @@ ON-07 reconnect reclaims seat
 expected: seat=2
 received: seat=3
 
-server/room-session.ts:184
-tests/server/reconnect.test.ts:92
+server/src/rooms.rs:1240
+server/tests/server_unit.rs:680
 log: tmp/agent-logs/test-server.log
 ```
 

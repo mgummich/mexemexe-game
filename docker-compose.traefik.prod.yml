@@ -1,6 +1,7 @@
 # Production stack: Traefik terminating TLS in front of the published ghcr.io images. Same
-# routing as docker-compose.traefik.yml, but nothing is built here — no source checkout, no
-# build cache, no Node toolchain on the server. Only this file and a .env are needed:
+# routing as docker-compose.traefik.yml (minus the unlisted test-host `X-Robots-Tag` middleware),
+# and nothing is built here — no source checkout, no build cache, no Rust/Node toolchain on the
+# server. Only this file and a .env are needed:
 #
 #   mkdir -p traefik && touch traefik/acme.json && chmod 600 traefik/acme.json
 #   cp .env.example .env && chmod 600 .env     # set MEXE_HOST, MEXE_DOMAIN, ACME_EMAIL,

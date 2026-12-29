@@ -1,7 +1,10 @@
-//! Server configuration parsed from environment variables, matching `server/config.ts`.
+//! Server configuration parsed from environment variables.
 
 use std::collections::HashMap;
 use std::fmt;
+use std::net::IpAddr;
+
+use crate::connections::address_key;
 
 pub const DEFAULT_PORT: u16 = 8787;
 pub const DEFAULT_HOST: &str = "0.0.0.0";
@@ -95,23 +98,15 @@ fn parse_integer(
     if raw.is_empty() {
         return Ok(fallback);
     }
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Err(ConfigError(format!(
-            "invalid {name}: \"{raw}\" must be an integer of at least {min}"
-        )));
-    }
-    let n: i64 = trimmed.parse().map_err(|_| {
-        ConfigError(format!(
-            "invalid {name}: \"{raw}\" must be an integer of at least {min}"
-        ))
-    })?;
-    if n < min {
-        return Err(ConfigError(format!(
-            "invalid {name}: \"{raw}\" must be an integer of at least {min}"
-        )));
-    }
-    Ok(n)
+    raw.trim()
+        .parse::<i64>()
+        .ok()
+        .filter(|&n| n >= min)
+        .ok_or_else(|| {
+            ConfigError(format!(
+                "invalid {name}: \"{raw}\" must be an integer of at least {min}"
+            ))
+        })
 }
 
 fn parse_positive_int(
@@ -123,26 +118,20 @@ fn parse_positive_int(
 }
 
 fn parse_mode(env: &HashMap<String, String>) -> Result<Mode, ConfigError> {
-    if let Some(raw) = env.get("MEXE_ENV") {
-        if !raw.is_empty() && raw != "production" && raw != "development" {
-            return Err(ConfigError(format!(
-                "invalid MEXE_ENV: \"{raw}\" must be production or development"
-            )));
-        }
-        if !raw.is_empty() {
-            return Ok(if raw == "production" {
-                Mode::Production
+    match env.get("MEXE_ENV").map(String::as_str) {
+        Some("production") => Ok(Mode::Production),
+        Some("development") => Ok(Mode::Development),
+        None | Some("") => {
+            if env.get("NODE_ENV").is_some_and(|v| v == "production") {
+                Ok(Mode::Production)
             } else {
-                Mode::Development
-            });
+                Ok(Mode::Development)
+            }
         }
+        Some(raw) => Err(ConfigError(format!(
+            "invalid MEXE_ENV: \"{raw}\" must be production or development"
+        ))),
     }
-    let is_prod = env.get("NODE_ENV").is_some_and(|v| v == "production");
-    Ok(if is_prod {
-        Mode::Production
-    } else {
-        Mode::Development
-    })
 }
 
 fn parse_log_level(env: &HashMap<String, String>) -> LogLevel {
@@ -163,13 +152,19 @@ fn parse_origins(raw: Option<&str>) -> Vec<String> {
         .collect()
 }
 
-fn parse_banned_ips(raw: Option<&str>) -> Vec<String> {
-    let Some(raw) = raw else {
-        return Vec::new();
-    };
-    raw.split(',')
-        .map(|ip| ip.trim().to_owned())
-        .filter(|ip| !ip.is_empty())
+/// A ban that cannot match anyone must stop startup, or the operator believes it works.
+fn parse_banned_ips(raw: Option<&str>) -> Result<Vec<String>, ConfigError> {
+    raw.unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+        .map(|entry| {
+            entry.parse::<IpAddr>().map(address_key).map_err(|_| {
+                ConfigError(format!(
+                    "invalid MEXE_BANNED_IPS: \"{entry}\" must be an IPv4 or IPv6 address"
+                ))
+            })
+        })
         .collect()
 }
 
@@ -249,7 +244,7 @@ pub fn load_config(env: &HashMap<String, String>) -> Result<Config, ConfigError>
         test_seed,
         metrics_token,
         allowed_origins,
-        banned_ips: parse_banned_ips(env.get("MEXE_BANNED_IPS").map(String::as_str)),
+        banned_ips: parse_banned_ips(env.get("MEXE_BANNED_IPS").map(String::as_str))?,
     })
 }
 
