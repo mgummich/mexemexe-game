@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 96" width="560" height="96" role="img" aria-label="MEXEMEXE!">
+  <defs>
+    <linearGradient id="gold-dark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffe082"/>
+      <stop offset="100%" stop-color="#f2a922"/>
+    </linearGradient>
+  </defs>
+  <!-- Left mini card trio -->
+  <g transform="translate(18,16)">
+    <rect x="0" y="8" width="34" height="48" rx="4" fill="#fff7e6" stroke="#2c1d16" stroke-width="2.5" transform="rotate(-10 17 32)"/>
+    <text x="11" y="37" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="800" fill="#d64035" transform="rotate(-10 17 32)">♥</text>
+    <rect x="22" y="4" width="34" height="48" rx="4" fill="#fff7e6" stroke="#2c1d16" stroke-width="2.5" transform="rotate(6 39 28)"/>
+    <text x="33" y="34" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="800" fill="#1e2229" transform="rotate(6 39 28)">♠</text>
+  </g>
+  <!-- Wordmark shadow + fill -->
+  <text x="96" y="61" font-family="ui-monospace, 'Cascadia Mono', 'JetBrains Mono', Menlo, monospace" font-size="52" font-weight="900" letter-spacing="3" fill="#120b08">MEXEMEXE!</text>
+  <text x="93" y="58" font-family="ui-monospace, 'Cascadia Mono', 'JetBrains Mono', Menlo, monospace" font-size="52" font-weight="900" letter-spacing="3" fill="url(#gold-dark)">MEXEMEXE!</text>
+  <!-- Tagline + suit pips -->
+  <text x="95" y="82" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="14" font-weight="600" letter-spacing="2.5" fill="#d8cfc2">ARRUMA · DESARRUMA · BATE</text>
+  <g transform="translate(474,30)" font-family="ui-monospace, Menlo, monospace" font-size="20" font-weight="800">
+    <text x="0" y="16" fill="#ff6b5e">♦</text>
+    <text x="24" y="16" fill="#9fe8bc">♣</text>
+  </g>
+</svg>

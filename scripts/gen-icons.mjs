@@ -4,7 +4,7 @@
 // nearest-neighbour upscaled so it stays crisp pixel art at target size.
 import { canvas, rect, upscale, write } from './png.mjs';
 
-// ---------- palette (matches docs/ART_DIRECTION.md game palette) ----------
+// ---------- palette (matches docs/reference/art-direction.md game palette) ----------
 const P = {
   bg: [26, 15, 10, 255], // #1a0f0a
   gold: [247, 210, 62, 255], // #f7d23e

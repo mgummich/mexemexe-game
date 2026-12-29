@@ -5,7 +5,7 @@
  *
  * Never authoritative. The deadline it renders moves only when a server `state_sync` moves it, and
  * reaching zero here shows `0s` rather than ending anything — the server's own tick does that
- * (docs/MULTIPLAYER.md §7b).
+ * (docs/reference/multiplayer-protocol.md §7b).
  */
 import { isTimeAttack, type RoomSettings } from '../net/protocol';
 

@@ -1,5 +1,5 @@
 // Repository health, derived — never restated. Everything printed here is read from a file that
-// already owns it (docs/ROADMAP_STATUS.json for phase and risk state), so this script cannot
+// already owns it (docs/reference/roadmap-status.json for phase and risk state), so this script cannot
 // become a second source of truth. No score: an aggregate number hides which area is failing,
 // which is the one thing a maintainer needs.
 //
@@ -8,7 +8,7 @@
 // Signals it cannot see are listed at the end with where to look instead.
 import fs from 'node:fs';
 
-const STATUS = 'docs/ROADMAP_STATUS.json';
+const STATUS = 'docs/reference/roadmap-status.json';
 const status = JSON.parse(fs.readFileSync(STATUS, 'utf8'));
 const phases = status.phases ?? [];
 
@@ -64,12 +64,12 @@ console.log(`
 NOT VISIBLE FROM HERE — read these directly:
   gate status          GitHub Actions: CI (per PR), Nightly (04:00 UTC), Mutation (weekly)
   flaky signal         nightly no-retry twins of the screenshot and multiplayer suites
-  architecture         npx vitest run tests/boundaries.test.ts
-  docs drift           npx vitest run tests/docs-drift.test.ts
-  deployment config    npx vitest run tests/deployment.test.ts
-  security             docs/THREAT_MODEL.md — any row whose Status is not "mitigated" or "accepted"
-  performance          docs/PERFORMANCE.md — budgets, and how to re-measure them
-  architecture debt    docs/ARCHITECTURE_AUDIT.md §11 risk register
+  architecture         npx vitest run tests/integration/boundaries.test.ts
+  docs drift           npx vitest run tests/integration/docs-drift.test.ts
+  deployment config    npx vitest run tests/integration/deployment.test.ts
+  security             docs/explanation/threat-model.md — any row whose Status is not "mitigated" or "accepted"
+  performance          docs/reference/performance-budgets.md — budgets, and how to re-measure them
+  architecture debt    docs/explanation/architecture-audit.md §11 risk register
 `);
 
 if (overdue.length > 0) process.exitCode = 0; // reporting, never a gate

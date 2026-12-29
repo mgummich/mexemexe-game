@@ -12,7 +12,7 @@ RUN cargo build --release --locked --manifest-path server/Cargo.toml --bin mexe-
     && ! readelf -l server/target/release/mexe-server | grep -q INTERP
 
 # Online-alpha WebSocket server: stripped static Rust binary on `scratch` and nothing else.
-# Zero OS packages, zero shell, zero runtime interpreter or build tooling (docs/THREAT_MODEL.md
+# Zero OS packages, zero shell, zero runtime interpreter or build tooling (docs/explanation/threat-model.md
 # TM-17). Runs unprivileged as uid/gid 65532:65532 (nonroot, TM-16): the server binds 8787 and
 # writes nothing to disk, so root buys it nothing.
 FROM scratch AS server
@@ -30,7 +30,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts && npm rebuild esbuild
 
 FROM deps AS build
-# Baked into the bundle at build time; see docs/SELF_HOSTING.md for HTTPS/wss setups.
+# Baked into the bundle at build time; see docs/guides/self-hosting.md for HTTPS/wss setups.
 ARG VITE_WS_URL
 COPY tsconfig.json vite.config.ts index.html ./
 COPY public ./public
@@ -38,9 +38,9 @@ COPY src ./src
 RUN npm run build
 
 # Default target: the static game. The unprivileged nginx image runs the master
-# as uid 101 and listens on 8080 (docs/THREAT_MODEL.md TM-21).
+# as uid 101 and listens on 8080 (docs/explanation/threat-model.md TM-21).
 FROM nginxinc/nginx-unprivileged:1.31.7-alpine3.24@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e AS web
-# Access logging off, error logging kept — see nginx.conf and docs/OBSERVABILITY_PRIVACY.md.
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+# Access logging off, error logging kept — see deploy/nginx.conf and docs/explanation/observability-and-privacy.md.
+COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 8080

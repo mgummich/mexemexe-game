@@ -151,7 +151,7 @@ for (const shot of EXPECTED_DEMO_SHOTS) {
   }
 }
 
-// Lobby state-machine gate (e2e-multiplayer/lobby.spec.ts), one entry per browser engine that
+// Lobby state-machine gate (tests/e2e/multiplayer/lobby.spec.ts), one entry per browser engine that
 // this run was asked to cover. A Chrome pass is not evidence for Firefox or WebKit, which is why
 // the nightly matrix still demands all three.
 const LOBBY_LOG = 'docs/screenshots/verify-lobby-log.json';
@@ -211,7 +211,7 @@ if (!fs.existsSync(LOBBY_PARTS_DIR)) {
   }
 }
 
-// iOS-viewport WebKit gate (e2e-multiplayer/ios-lobby.spec.ts) — only WebKit produces it.
+// iOS-viewport WebKit gate (tests/e2e/multiplayer/ios-lobby.spec.ts) — only WebKit produces it.
 const IOS_LOG = 'docs/screenshots/verify-lobby-ios-log.json';
 if (!ENGINES.includes('webkit')) {
   console.log('verify:multiplayer: skipping the iOS WebKit gate (engines:', ENGINES.join(','), ')');

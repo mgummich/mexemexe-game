@@ -2,9 +2,9 @@ import Phaser from 'phaser';
 import { setMusicContext } from '../audio/music';
 import type { Personality } from '../ai/ai';
 import { PERSONALITY_STYLE } from '../ui/ai-style';
-import { bus } from '../core/events';
-import { headToHeadRecord, matchStoryKey } from '../core/results-summary';
-import { settings } from '../core/settings';
+import { bus } from '../internal/platform/events';
+import { headToHeadRecord, matchStoryKey } from '../ui/results-summary';
+import { settings } from '../internal/platform/settings';
 import { plural, t } from '../localization/i18n';
 import type { NetClient } from '../net/client';
 import type { RoomPlayerSummary } from '../net/protocol';
@@ -16,7 +16,7 @@ import { coverBackground, cx, cy, panelW, vy } from '../ui/menu-layout';
 import { view } from '../ui/viewport';
 import { CHROME_GOLD, CHROME_GOLD_TEXT, SURFACE, TEXT } from '../ui/tokens';
 import { fontStyle, gotoScene, label, PixelButton } from '../ui/widgets';
-import { debugApi } from '../verification/debug-api';
+import { debugApi } from '../internal/verification/debug-api';
 import type { GameSceneConfig } from './GameScene';
 
 interface PlayerResult {

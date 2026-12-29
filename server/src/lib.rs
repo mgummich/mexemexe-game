@@ -1,15 +1,6 @@
-pub mod app;
-pub mod config;
-pub mod connections;
-pub mod display_name;
-pub mod hash;
-pub mod log;
-pub mod match_ledger;
+//! `mexe-server` library crate: pure domain kernel, room authority, FIFO matchmaking, and transport.
+
+pub mod domain;
 pub mod matchmaking;
-pub mod metrics;
-pub mod protocol;
-pub mod rng;
-pub mod rooms;
-pub mod rules;
-pub mod seat;
-pub mod timing;
+pub mod room;
+pub mod transport;

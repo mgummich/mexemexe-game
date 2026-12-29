@@ -14,7 +14,7 @@ import {
   type RulesTopic,
 } from './settings-layout';
 import { fontStyle, label, PixelButton } from './widgets';
-import { debugApi } from '../verification/debug-api';
+import { debugApi } from '../internal/verification/debug-api';
 import { ACTION, LAYER, SURFACE, TEXT } from './tokens';
 
 /**

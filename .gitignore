@@ -13,9 +13,9 @@ verify-lobby-log-parts/
 .playwright-mcp/
 test/
 
-# Metrics bearer token, created by the operator (see docs/OBSERVABILITY_PRIVACY.md).
-monitoring/metrics_token
-monitoring/grafana_password
+# Metrics bearer token, created by the operator (see docs/explanation/observability-and-privacy.md).
+deploy/monitoring/metrics_token
+deploy/monitoring/grafana_password
 .env
 
 # Session scratch: run prompts and state snapshots, not part of the project.

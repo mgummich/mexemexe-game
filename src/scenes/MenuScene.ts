@@ -1,16 +1,16 @@
 import Phaser from 'phaser';
 import { setMusicContext } from '../audio/music';
 import { getLocale, plural, setLocale, t } from '../localization/i18n';
-import { settings } from '../core/settings';
-import { bus } from '../core/events';
-import { isOffline, onConnectivityChange } from '../core/pwa';
+import { settings } from '../internal/platform/settings';
+import { bus } from '../internal/platform/events';
+import { isOffline, onConnectivityChange } from '../internal/platform/pwa';
 import { openRulesPanel } from '../ui/rules-panel';
 import { openSettingsPanel } from '../ui/settings-panel';
 import { AI_LINEUP } from '../ui/ai-style';
 import { coverBackground, cx, cy, panelW, vy, woodPanel } from '../ui/menu-layout';
 import { view } from '../ui/viewport';
 import { gotoScene, label, PixelButton } from '../ui/widgets';
-import { debugApi, urlSeed } from '../verification/debug-api';
+import { debugApi, urlSeed } from '../internal/verification/debug-api';
 import { ACTION, SURFACE, TEXT } from '../ui/tokens';
 
 /** The boteco's string lights, as a screen-wide additive wash. Scene art (it belongs to the menu

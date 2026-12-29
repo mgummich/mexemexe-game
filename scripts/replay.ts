@@ -8,7 +8,7 @@
  * fixtures in tests/fixtures/replays are made). A replay captured from a real session comes out
  * of `window.__MEXE__.replay()` instead; both are the same format and both run here.
  *
- * Output follows WORKFLOW.md §1: one line on success, the failing action and its reasons on
+ * Output follows docs/guides/workflow.md §1: one line on success, the failing action and its reasons on
  * failure.
  */
 import fs from 'node:fs';

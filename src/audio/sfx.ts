@@ -1,7 +1,7 @@
 import type Phaser from 'phaser';
-import { settings } from '../core/settings';
+import { settings } from '../internal/platform/settings';
 
-// Same-key retrigger guard (docs/AUDIO_DIRECTION.md mix rule: "no rapid repeats
+// Same-key retrigger guard (docs/reference/audio-direction.md mix rule: "no rapid repeats
 // <80ms apart") — a burst of the same cue (e.g. rapid card drags) would
 // otherwise stack into a harsh spike instead of the intended single hit.
 const RETRIGGER_MS = 80;
@@ -37,7 +37,7 @@ export function playSfx(scene: Phaser.Scene, key: string, volume = 0.6): void {
       // one per call. Phaser only removes such an instance when it emits COMPLETE, and a sound
       // played while the audio context is still locked (or muted by the OS) never does — so a
       // long session accumulated one live sound object per cue played, measured at +8 per match
-      // (docs/PERFORMANCE.md, Phase 77). The 80 ms retrigger guard above already means a single
+      // (docs/reference/performance-budgets.md, Phase 77). The 80 ms retrigger guard above already means a single
       // instance per key is enough: the same cue never has to overlap itself.
       const sound = scene.sound.get(key) ?? scene.sound.add(key);
       sound.play({

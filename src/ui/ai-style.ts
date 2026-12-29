@@ -1,5 +1,5 @@
 import type { Personality } from '../ai/ai';
-import type { AiSpeed } from '../core/persistence';
+import type { AiSpeed } from '../internal/platform/persistence';
 
 export type EmoteKey = 'excited' | 'thinking' | 'annoyed' | 'happy' | 'sleepy' | 'confident';
 

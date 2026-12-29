@@ -1,6 +1,6 @@
 /**
  * The one timing domain shared by every timed MexeMexe match: the online turn clock today, and
- * the Speed Modes clocks as they land (docs/specs/speed-modes-timing.md).
+ * the Speed Modes clocks as they land (docs/reference/specs/speed-modes-timing.md).
  *
  * Pure, like the rest of the domain core: no `Date`, no timers, no platform. Every function takes
  * the caller's `now`, so the authority (the room server) and any client projection run the same
@@ -96,7 +96,7 @@ export function noteTurnUsed(rhythm: Rhythm, usedMs: number, thresholdMs: number
 /**
  * Optional assistance for a Speed turn. Both are off at zero, and both are always individually
  * disableable — that is the rule the modes are built around, not a preference a preset may
- * override (docs/specs/speed-modes-timing.md).
+ * override (docs/reference/specs/speed-modes-timing.md).
  */
 export interface Assists {
   /** Emergency extension, in ms. 0 disables the Panic Button outright. */

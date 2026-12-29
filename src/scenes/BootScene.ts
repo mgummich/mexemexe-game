@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { AUDIO_ASSETS, buildManifest } from '../assets/manifest';
 import { makeFallback } from '../assets/fallbacks';
 import { composeCardFaces, loadPixelFont, setPixelFont } from '../assets/compose-cards';
-import { debugApi } from '../verification/debug-api';
+import { debugApi } from '../internal/verification/debug-api';
 
 /**
  * Probes every asset with a GET request (vite serves index.html for missing
