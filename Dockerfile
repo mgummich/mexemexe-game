@@ -1,7 +1,7 @@
 # Static Rust build stage for the WebSocket server: compiles a stripped, statically linked
 # musl binary with zero dynamic interpreter (`INTERP`) so the runtime stage needs `scratch` only.
 # Independent of the Node `deps` stage, so `--target server` never downloads Node or runs `npm ci`.
-FROM rust:1.100.1-alpine3.25@sha256:1906bb6dd3d6de828a5b0707f06fb35c1f1de4e79c3bceb0193df54e7caa6d32 AS server-build
+FROM rust:1.101.0-alpine3.25@sha256:8d4d01b8a90fa378730b35ca7a07c6dae02c95a3b4ca5e4905807206f26ae997 AS server-build
 RUN apk add --no-cache musl-dev binutils
 WORKDIR /app
 # musl links statically by default. Forcing it with RUSTFLAGS also hits the build's proc-macros,
